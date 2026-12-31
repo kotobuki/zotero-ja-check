@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { checkAll } from './rules.js'
+import { checkAll, splitKana } from './rules.js'
 import { createHistory } from './history.js'
 import { changesType, same } from './zotero.js'
 import { isReading, toHiragana, toLatin } from './kana.js'
@@ -17,6 +17,7 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
   let items = null
   let busy = false
   let readings = {}
+  const edits = {} // 利用者が書き換えた案 { 文献のキー: { 行のID: { base, value, share } } }　終了すると消える
   try { readings = JSON.parse(await readFile(readingsFile, 'utf8')) } catch (e) {
     if (e.code !== 'ENOENT') throw new Error(`確認済みの読みのファイルを読めません：${readingsFile}（${e.message}）`)
   }
@@ -32,7 +33,7 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
   }
   const save = () => store(readingsFile, readings)
   const report = async (styles) => {
-    const r = checkAll(items, { styles, readings, names })
+    const r = checkAll(items, { styles, readings, names, edits })
     for (const a of r.authors) {
       const c = reader ? reader(a.key) : { family: [], given: [] }
       for (const u of a.used) { const [f, g] = u.split(' '); c.family = [...new Set([f, ...c.family])]; c.given = [...new Set([g, ...c.given])] }
@@ -55,7 +56,7 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
     write: alone(async (b) => {
       if (!items) throw new Error('先に文献を読み込んでください')
       if (!zotero.writable()) throw new Error('このZoteroは、ほかのアプリからの書き込みに対応していません。Zotero 10以降に更新してください。')
-      const now = new Map(checkAll(items, { styles: b.styles || {}, readings, names }).results.map((r) => [r.key, r]))
+      const now = new Map(checkAll(items, { styles: b.styles || {}, readings, names, edits }).results.map((r) => [r.key, r]))
       const list = []; const skipped = []
       for (const { key, changes } of b.selected || []) {
         const data = items.find((d) => d.key === key); const r = now.get(key)
@@ -120,6 +121,27 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
       names = { ...names, [name]: b.single ? { single: true } : { family, given } }
       await store(namesFile, names); return report(b.styles || {})
     },
+    // 修正案の1行を書き換える。value を空にすると、その行は加えない（変えない）
+    edit: async (b) => {
+      const r = (await report(b.styles || {})).results.find((x) => x.key === b.key)
+      const e = r?.rows.flatMap((x) => x.edit || []).find((x) => x.id === b.id)
+      if (!e) throw new Error('この修正案は、もう変わっています。画面を読み直してください。')
+      const clean = (v) => String(v ?? '').replace(/[\s　]+/g, ' ').trim()
+      let value
+      if ('family' in e) {
+        value = { family: clean(b.family), given: clean(b.given) }
+        if (!value.family || !value.given) throw new Error('姓と名の両方を入力してください')
+      } else {
+        value = clean(b.value)
+        if (!value && !e.blank) throw new Error('この項目は空にできません')
+        if (value && e.id === 'language' && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) throw new Error('言語は、ja、en、fr のような記号で入力してください')
+        if (value && String(e.value).includes('||') && !value.includes('||')) throw new Error('姓と名の間を、半角の「||」で区切ってください')
+        if (e.id === 'extra:name-kana:0' && (!isReading(value) || value.split('||').length !== String(e.value).split('||').length || !splitKana(value, splitKana(e.value)?.length))) throw new Error('姓と名の間は「||」、人と人の間は「、」で区切り、今の案と同じ人数分の読みを入力してください')
+      }
+      edits[b.key] = { ...edits[b.key], [e.id]: { base: e.auto, value, share: r.share[e.id] } }
+      return report(b.styles || {})
+    },
+    unedit: async (b) => { delete edits[b.key]; return report(b.styles || {}) },
     unname: async (b) => { const { [b.name]: _, ...rest } = names; names = rest; await store(namesFile, names); return report(b.styles || {}) },
     forget: async (b) => { const { [b.key]: _, ...rest } = readings; readings = rest; await save(); return report(b.styles || {}) },
   }

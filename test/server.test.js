@@ -170,3 +170,36 @@ test('足りない読みを全員分まとめて確定し、書き込む', async
   assert.equal(changes[0].after, 'name-kana: あおき || はなこ、さとう || じろう、すずき || いちろう')
   assert.equal((await post('write', { selected: [{ key: 'K1', changes }] })).done[0].status, 'written')
 })
+test('修正案を項目ごとに書き換え、同じ著者の文献にも使う', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'zjc-'))
+  const book = (key, title) => ({ data: { key, version: 1, itemType: 'book', title, date: '2020', publisher: '架空書店', language: 'ja', extra: 'name-kana: ナジ, ペーテル', creators: [{ creatorType: 'author', lastName: 'Nagy', firstName: 'Péter' }] } })
+  const { server, token, url } = await startServer({ zotero: createDemo([book('K1', '架空の丘'), book('K2', '架空の谷')]), readingsFile: path.join(dir, 'r.json'), historyDir: path.join(dir, 'h') })
+  t.after(() => server.close())
+  const styles = { notes: true, apa: true }
+  const raw = (name, body = {}) => fetch(`${url.split('/#')[0]}/api/${name}`, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify({ styles, ...body }) })
+  const post = async (name, body) => (await raw(name, body)).json()
+  const extra = (r, i = 0) => r.results[i].changes.find((c) => c.field === 'extra').after
+  let r = await post('check')
+  assert.match(extra(r), /name-full: ペーテル・ナジ/)
+  assert.equal(r.results[0].people, '著者：Nagy Péter'); assert.equal(r.results[0].type, '書籍')
+  r = await post('edit', { key: 'K1', id: 'extra:name-full:0', value: 'ナジ・ペーテル' })
+  assert.match(extra(r), /name-full: ナジ・ペーテル/); assert.match(extra(r, 1), /name-full: ナジ・ペーテル/)
+  assert.deepEqual(r.results.map((x) => x.edited), [1, 0])
+  // 2件目で別の案にしても、1件目の案は変わらない
+  r = await post('edit', { key: 'K2', id: 'extra:name-full:0', value: 'ナジ＝ペーテル' })
+  assert.match(extra(r), /ナジ・ペーテル/); assert.match(extra(r, 1), /ナジ＝ペーテル/)
+  r = await post('unedit', { key: 'K2' }); assert.match(extra(r, 1), /ナジ・ペーテル/)
+  // 原著者名を書き換えると、そこから作る name-apa も変わる
+  r = await post('edit', { key: 'K1', id: 'extra:original-author:0', value: 'Nagy || Zoltán' })
+  assert.match(extra(r), /Original Author: Nagy \|\| Zoltán/); assert.match(extra(r), /name-apa: ナジ \|\| Z\./)
+  // 著者名を書き換えられる。空にした項目は加えない
+  r = await post('edit', { key: 'K1', id: 'creators:0', family: 'ナギ', given: 'ペーテル' })
+  assert.match(r.results[0].changes.find((c) => c.field === 'creators').after, /ナギ／ペーテル/)
+  r = await post('edit', { key: 'K1', id: 'extra:name-apa:0', value: '' }); assert.doesNotMatch(extra(r), /name-apa/)
+  for (const bad of [{ id: 'extra:name-kana:0', value: '' }, { id: 'extra:name-kana:0', value: 'ナジ ペーテル' }, { id: 'extra:name-kana:0', value: 'ナジ || ペーテル、アオキ || ハナコ' }, { id: 'extra:original-author:0', value: 'Péter Nagy' }, { id: 'language', value: '日本語' }, { id: 'creators:0', family: '', given: 'x' }, { id: 'title', value: 'x' }]) assert.equal((await raw('edit', { key: 'K1', ...bad })).status, 500, JSON.stringify(bad))
+  const { changes } = r.results[0]
+  r = await post('write', { selected: [{ key: 'K1', changes }] })
+  assert.equal(r.done[0].status, 'written')
+  assert.match((await post('check')).results[1].changes.find((c) => c.field === 'extra').after, /name-full/)
+  r = await post('undo', { id: r.history[0].id }); assert.equal(r.done[0].status, 'undone')
+})

@@ -181,7 +181,7 @@ test('1つの欄に入った名前は、確定してから分ける。団体名�
   const r = check(d)
   assert.equal(only(r, 'single-field').fix, 'name')
   assert.deepEqual(r.changes, [])
-  assert.deepEqual(row(r, 'creators').ask, [{ name: '青木花子', role: 'author', family: '青木', given: '花子', group: false }])
+  assert.deepEqual(row(r, 'creators').ask, [{ name: '青木花子', text: '著者：青木花子', family: '青木', given: '花子', group: false }])
   const split = check(d, { names: { 青木花子: { family: '青木', given: '花子' } } })
   assert.deepEqual(split.next.creators, [{ creatorType: 'author', lastName: '青木', firstName: '花子' }])
   assert.deepEqual(check(split.next).issues, [])
@@ -203,4 +203,16 @@ test('ダッシュの指摘に、今の文字の番号を書く', () => {
   assert.match(only(check(book({ title: '架空――副題', extra: 'name-kana: あおき || はなこ' })), 'dash').text, /今はU\+2015を2個です/)
   assert.match(only(check(book({ title: '架空—―副題', extra: 'name-kana: あおき || はなこ' })), 'dash').text, /今はU\+2014とU\+2015です/)
   assert.equal(row(check(book({ title: '架空―副題' })), 'title').dash, true)
+})
+test('編者だけの本では「編者」と示し、同じ著者の登録済みの内容を使う', () => {
+  const ed = (lastName, firstName, creatorType = 'editor') => ({ creatorType, lastName, firstName })
+  const base = { itemType: 'book', title: '架空の本', date: '2020', publisher: '架空書店', language: 'ja' }
+  const r = check({ ...base, creators: [ed('青木', '花子'), ed('佐藤', '次郎')], extra: 'name-kana: あおき || はなこ' })
+  assert.match(r.issues.find((i) => i.code === 'kana-short').text, /編者は2人/)
+  const kana = { ...base, language: 'jpn', creators: [ed('ナジ', 'ペーテル', 'author')], extra: 'name-kana: ナジ || ペーテル' }
+  const all = (...full) => checkAll([{ ...kana, key: 'A' }, ...full.map((f, i) => ({ ...kana, key: `B${i}`, extra: `${kana.extra}\nname-full: ${f}` }))], { styles: { notes: true } }).results[0].changes[0].after
+  assert.match(all('ナジ・ペーテル'), /name-full: ナジ・ペーテル/)
+  assert.match(all('ナジ・ペーテル', 'ナジ'), /name-full: ペーテル・ナジ/)
+  const w = { ...base, title: 'An Imaginary Book', creators: [ed('Berna', 'Luca', 'author')] }
+  assert.equal(check(w, { edits: { language: { base: 'en', value: 'fr' } } }).changes[0].after, 'fr')
 })
