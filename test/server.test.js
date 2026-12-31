@@ -304,8 +304,12 @@ test('「・」で始まる名は同じ人とみなし、姓を先に書く人�
 })
 test('監修者を専用の項目に移し、1回で戻せる', async (t) => {
   const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎'), who('translator', '木村', '次郎：監修')], extra: 'name-kana: アルバ || マリア' })
-  assert.equal(o.after('creators'), '著者：アルバ／マリア\n訳者：山田／太郎'); assert.match(o.after('extra'), /translation-supervisor: 木村次郎/)
-  await o.press('元に戻す', 'translation-supervisor'); assert.equal(o.after('creators'), undefined); assert.doesNotMatch(o.after('extra'), /supervisor/)
+  assert.equal(o.after('creators'), '著者：アルバ／マリア\n訳者：山田／太郎'); assert.match(o.after('extra'), /supervisor: 木村次郎/)
+  await o.press('元に戻す', 'supervisor'); assert.equal(o.after('creators'), undefined); assert.doesNotMatch(o.after('extra'), /supervisor/)
+})
+test('v0.4.5で書いた監修者の項目名を直す', async (t) => {
+  const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎')], extra: 'name-kana: アルバ || マリア\ntranslation-supervisor: 木村次郎' })
+  assert.match(o.after('extra'), /^supervisor: 木村次郎$/m); assert.doesNotMatch(o.after('extra'), /translation-supervisor/)
 })
 test('指摘を確認済みにし、取り消せる', async (t) => {
   const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎')], extra: 'name-kana: アルバ || マリア\nname-full: マリア・アルバ\nname-apa: アルバ || M.\nOriginal Author: Alba || Maria\nOriginal Title: Il giardino' })

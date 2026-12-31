@@ -31,7 +31,7 @@ const NAME = { 'original-author': 'Original Author', 'original-title': 'Original
 // 同じ著者なら、ほかの文献でも同じ内容になる項目。name-latin は筆頭の著者だけで決まる
 const SHARED = ['name-full', 'name-apa', 'name-latin', 'original-author']
 // 空にして取り下げると、元の内容が失われる項目
-const NEEDED = new Set(['name-kana', 'original-author', 'editorial-director', 'translation-supervisor'])
+const NEEDED = new Set(['name-kana', 'original-author', 'editorial-director', 'supervisor'])
 const CODE = (m) => (new Set(m).size > 1 ? [...m].map((x) => `U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`).join('と') : `U+${m.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}を${m.length}個`)
 const NOT_MAIN = new Set(['editor', 'translator', 'seriesEditor', 'contributor', 'bookAuthor', 'reviewedAuthor', 'commenter', 'recipient'])
 
@@ -151,7 +151,7 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
     if (kept(c)) return true
     const sup = (c.firstName || '').match(/^(.*?)\s*[：:]\s*監修$/)
     if (sup) {
-      add('supervisor', 'output', 'auto', `監修者の${c.lastName}${sup[1]}が、訳者の欄に入っています。「その他」欄の translation-supervisor: に移します。csl-ja-mixed v0.3.0から監修者として出力されます。それより前のスタイルでは、監修者が出力されなくなります`)
+      add('supervisor', 'output', 'auto', `監修者の${c.lastName}${sup[1]}が、訳者の欄に入っています。「その他」欄の supervisor: に移します。csl-ja-mixed v0.3.0から監修者として出力されます。それより前のスタイルでは、監修者が出力されなくなります`)
       supers.push({ c, value: `${c.lastName}${sup[1]}` }); return false
     }
     const m = (c.firstName || '').match(/^(.*?)\s*[：:]\s*監訳$/)
@@ -167,9 +167,15 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
     const had = extra.all('editorial-director').map((l) => l.value)
     extra.set('editorial-director', [...had, ...moved.filter((v) => !had.some((x) => flat(x) === flat(v)))], NAME['editorial-director'])
   }
+  // v0.4.5で使った仮の項目名を直す
+  const former = extra.all('translation-supervisor').map((l) => l.value)
+  if (former.length) {
+    extra.remove('translation-supervisor'); extra.set('supervisor', [...extra.all('supervisor').map((l) => l.value), ...former].join('、'))
+    add('supervisor-name', 'output', 'auto', '監修者の項目名を、translation-supervisor: から supervisor: に直します')
+  }
   if (supers.length) {
-    const v = [...extra.all('translation-supervisor').map((l) => l.value), ...supers.map((x) => x.value)].join('、')
-    extra.set('translation-supervisor', v); movers[`translation-supervisor ${v}`] = supers.map((x) => x.c)
+    const v = [...extra.all('supervisor').map((l) => l.value), ...supers.map((x) => x.value)].join('、')
+    extra.set('supervisor', v); movers[`supervisor ${v}`] = supers.map((x) => x.c)
   }
   editExtra('editorial-director')
   const directors = new Set(extra.all('editorial-director').map((l) => flat(l.value)))

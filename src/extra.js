@@ -1,5 +1,5 @@
 // 「その他（Extra）」欄の読み取りと組み立て。知らない行は、内容も順番も変えない
-const LOWER = ['name-kana', 'name-full', 'name-latin', 'name-apa', 'editor-role', 'translation-supervisor',
+const LOWER = ['name-kana', 'name-full', 'name-latin', 'name-apa', 'editor-role', 'supervisor', 'translation-supervisor',
   'original-container-title', 'original-volume', 'original-issue', 'original-page', 'original-doi']
 const ANY_CASE = ['original-author', 'original-title', 'original-date', 'original-publisher', 'editorial-director', 'annote']
 const LINE = /^([A-Za-z][\w .-]*?)\s*([:：])(?!\/\/)[ \t　]*(.*)$/

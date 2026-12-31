@@ -152,8 +152,8 @@ test('ローマ字の著者名をカナに直し、つづりを原著者名に�
   const d = { creators: [c('Rossi', 'Anna'), c('鈴木', '一郎：監修', 'translator'), c('山田', '太郎', 'translator')], extra: 'original-title: Teoria 1\nname-kana: ロッシ, アンナ' }
   const r = check(book(d), { styles: { apa: true } })
   assert.deepEqual([r.next.creators[0].lastName, r.next.creators[0].firstName, r.next.language], ['ロッシ', 'アンナ', 'jpn'])
-  assert.equal(r.next.creators[1].firstName, '太郎'); assert.match(r.next.extra, /translation-supervisor: 鈴木一郎/)
-  assert.equal(r.next.extra, 'original-title: Teoria 1\nname-kana: ロッシ || アンナ\ntranslation-supervisor: 鈴木一郎\nOriginal Author: Rossi || Anna\nname-apa: ロッシ || A.')
+  assert.equal(r.next.creators[1].firstName, '太郎'); assert.match(r.next.extra, /supervisor: 鈴木一郎/)
+  assert.equal(r.next.extra, 'original-title: Teoria 1\nname-kana: ロッシ || アンナ\nsupervisor: 鈴木一郎\nOriginal Author: Rossi || Anna\nname-apa: ロッシ || A.')
   only(r, 'supervisor')
   assert.ok(codes(check(book(d))).includes('supervisor'))
   assert.match(check(book({ ...d, extra: `${d.extra}\nOriginal Author: Rossi || Anna Maria` })).next.extra, /Rossi \|\| Anna Maria$/m)
