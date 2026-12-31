@@ -20,13 +20,19 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
   try { readings = JSON.parse(await readFile(readingsFile, 'utf8')) } catch (e) {
     if (e.code !== 'ENOENT') throw new Error(`確認済みの読みのファイルを読めません：${readingsFile}（${e.message}）`)
   }
-  const save = async () => {
-    await mkdir(path.dirname(path.resolve(readingsFile)), { recursive: true })
-    await writeFile(`${readingsFile}.tmp`, JSON.stringify(readings, null, 2))
-    await rename(`${readingsFile}.tmp`, readingsFile)
+  const namesFile = readingsFile.replace(/(\.json)?$/, '-names.json')
+  let names = {}
+  try { names = JSON.parse(await readFile(namesFile, 'utf8')) } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`確認済みの名前のファイルを読めません：${namesFile}（${e.message}）`)
   }
+  const store = async (file, value) => {
+    await mkdir(path.dirname(path.resolve(file)), { recursive: true })
+    await writeFile(`${file}.tmp`, JSON.stringify(value, null, 2))
+    await rename(`${file}.tmp`, file)
+  }
+  const save = () => store(readingsFile, readings)
   const report = async (styles) => {
-    const r = checkAll(items, { styles, readings })
+    const r = checkAll(items, { styles, readings, names })
     for (const a of r.authors) {
       const c = reader ? reader(a.key) : { family: [], given: [] }
       for (const u of a.used) { const [f, g] = u.split(' '); c.family = [...new Set([f, ...c.family])]; c.given = [...new Set([g, ...c.given])] }
@@ -34,7 +40,7 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
     }
     const past = (await history.list()).map((h) => ({ id: h.id, at: h.at, items: h.items.map((i) => ({ key: i.key, title: i.title, status: i.status, message: i.message || '' })) }))
     const results = r.results.map(({ next, ...x }) => x)
-    return { ...r, results, history: past, demo: !!zotero.demo, writable: zotero.writable(), dictionary: !!reader, confirmed: Object.entries(readings).map(([key, v]) => ({ key, ...v })) }
+    return { ...r, results, history: past, demo: !!zotero.demo, writable: zotero.writable(), dictionary: !!reader, names: Object.entries(names).map(([name, v]) => ({ name, ...v })), confirmed: Object.entries(readings).map(([key, v]) => ({ key, ...v })) }
   }
   // 書き込みや取り消しが重ならないようにする
   const alone = (f) => async (b) => {
@@ -49,7 +55,7 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
     write: alone(async (b) => {
       if (!items) throw new Error('先に文献を読み込んでください')
       if (!zotero.writable()) throw new Error('このZoteroは、ほかのアプリからの書き込みに対応していません。Zotero 10以降に更新してください。')
-      const now = new Map(checkAll(items, { styles: b.styles || {}, readings }).results.map((r) => [r.key, r]))
+      const now = new Map(checkAll(items, { styles: b.styles || {}, readings, names }).results.map((r) => [r.key, r]))
       const list = []; const skipped = []
       for (const { key, changes } of b.selected || []) {
         const data = items.find((d) => d.key === key); const r = now.get(key)
@@ -101,6 +107,15 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
       readings = { ...readings, [b.key]: { family: clean(b.family), given: clean(b.given), ...(b.latin ? { latin: String(b.latin).trim() } : {}) } }
       await save(); return report(b.styles || {})
     },
+    // 1つの欄に入った名前の確定。同じ名前のすべての文献に使う
+    name: async (b) => {
+      const name = String(b.name || ''); const family = String(b.family || '').trim(); const given = String(b.given || '').trim()
+      if (!name) throw new Error('名前を特定できません')
+      if (!b.single && (!family || !given)) throw new Error('姓と名の両方を入力してください。分けない名前なら「1つの欄のまま」を押してください')
+      names = { ...names, [name]: b.single ? { single: true } : { family, given } }
+      await store(namesFile, names); return report(b.styles || {})
+    },
+    unname: async (b) => { const { [b.name]: _, ...rest } = names; names = rest; await store(namesFile, names); return report(b.styles || {}) },
     forget: async (b) => { const { [b.key]: _, ...rest } = readings; readings = rest; await save(); return report(b.styles || {}) },
   }
   const server = createServer(async (req, res) => {

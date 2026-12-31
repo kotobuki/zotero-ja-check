@@ -1,6 +1,7 @@
 // 点検ルール。基準は csl-ja-mixed v0.2.0 の「入力のルール」。
 // 文献を1件受け取り、指摘と、書き換え案（元のデータは変えない）を返す
 import { Extra } from './extra.js'
+import { guessName } from './names.js'
 import { hasJapanese, hasKanji, isKanaName, isReading, toHiragana, toLatin } from './kana.js'
 
 export const isTarget = (d) => /^(ja(-.*)?|jpn)$/i.test((d.language || '').trim())
@@ -25,6 +26,8 @@ export const LABEL = {
 }
 const TITLES = ['title', 'shortTitle', 'bookTitle', 'publicationTitle', 'proceedingsTitle', 'websiteTitle', 'series', 'seriesTitle']
 const CHANGEABLE = ['language', 'extra', ...TITLES, 'volume', 'issue', 'pages']
+const ROLE = { author: '著者', editor: '編者', translator: '訳者', contributor: '寄稿者' }
+const CODE = (m) => (new Set(m).size > 1 ? [...m].map((x) => `U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`).join('と') : `U+${m.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}を${m.length}個`)
 const NOT_MAIN = new Set(['editor', 'translator', 'seriesEditor', 'contributor', 'bookAuthor', 'reviewedAuthor', 'commenter', 'recipient'])
 
 // 目録の先頭に出る人。著者がいなければ編者
@@ -53,13 +56,14 @@ const splitComma = (s) => { const m = s.match(/^([^,，|]+)[,，]\s*([^,，|]+)$
 const half = (s) => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
 const initials = (given) => given.trim().split(/\s+/).map((w) => w.split('-').map((p) => `${p[0].toUpperCase()}.`).join('-')).join(' ')
 
-export function check(d, { styles = {}, readings = {} } = {}) {
+export function check(d, { styles = {}, readings = {}, names = {} } = {}) {
   const issues = []
   // level: output（出力に影響）/ check（要確認）　fix: auto（案あり）/ choose（読みを選ぶ）/ manual（手で直す）
   const add = (code, level, fix, text) => issues.push({ code, level, fix, text })
   const next = { ...d, creators: (d.creators || []).map((c) => ({ ...c })) }
   const extra = new Extra(d.extra)
   const todo = {} // 「その他」欄で、人が埋める必要のある項目。書き換え案（next）には入れず、画面にだけ出す
+  const dashes = new Set() // 2個並びではないダッシュのある欄
   const look = {} // 人が確かめる欄。今の内容と、どうすべきかを画面に出す
 
   // 英語論文などのために、訳題とローマ字で登録した和文文献。和文の書式の対象にしない
@@ -85,11 +89,31 @@ export function check(d, { styles = {}, readings = {} } = {}) {
     return false
   })
 
+  // 1つの欄に入った名前。カナの訳者などは、分けると姓と名がつながって出るので、1つの欄が正しい
+  const ask = []
+  const first = new Set(mainCreators(next))
+  for (const c of next.creators) {
+    if (c.name && hasJapanese(c.name)) {
+      if (!first.has(c) && isKanaName(c.name)) continue
+      const known = names[c.name]
+      if (known?.single) continue
+      if (known) {
+        add('split-name', 'output', 'auto', `「${c.name}」を、確定した姓と名に分けます`)
+        c.lastName = known.family; c.firstName = known.given; delete c.name
+      } else {
+        add('single-field', 'check', 'name', `「${c.name}」が1つの欄に入っています。人名なら姓と名を確かめて「OK」を、団体名なら「1つの欄のまま」を押してください`)
+        ask.push({ name: c.name, role: c.creatorType, ...guessName(c.name) })
+      }
+    } else if (!first.has(c) && !c.name && isKanaName(c.lastName) && isKanaName(c.firstName)) {
+      const name = `${c.firstName.trim()}・${c.lastName.trim()}`
+      add('kana-split', 'output', 'auto', `${ROLE[c.creatorType] || c.creatorType}の「${c.lastName}／${c.firstName}」は、目録で「${c.lastName}${c.firstName}」とつながって出ます。1つの欄の「${name}」にまとめます。姓を先に書く人名なら、順を直してください`)
+      delete c.lastName; delete c.firstName; c.name = name
+    }
+  }
+
   // 人名
   const main = mainCreators(next)
   const people = main.filter((c) => !c.name)
-  for (const c of next.creators) if (c.name && hasJapanese(c.name)) add('single-field', 'check', 'manual', `「${c.name}」が1つの欄に入っています。人名なら姓と名に分けてください。団体名ならこのままで構いません`)
-  if (next.creators.some((c) => c.name && hasJapanese(c.name))) look.creators = '（人名なら、姓と名に分ける）'
   if (!main.length) look.creators = '（著者か編者を入力）'
   if (!main.length) add('no-creator', 'check', 'manual', '著者も編者も入っていません')
   // 著者名がローマ字で、カナの表記が name-kana にあるもの
@@ -250,8 +274,8 @@ export function check(d, { styles = {}, readings = {} } = {}) {
     const v = d[f]
     if (!hasJapanese(v)) continue
     const n = v.replace(/[—―─]+/g, (m) => (m.length === 2 ? '——' : m))
-    if (n !== v) { add('dash', 'check', 'auto', `「${LABEL[f]}」欄のダッシュを、——（U+2014を2個）にそろえます`); next[f] = n }
-    if ((n.match(/[—―─]+/g) || []).some((m) => m.length !== 2)) { add('dash-single', 'check', 'manual', `「${LABEL[f]}」欄に、2個並びではないダッシュがあります。副題の区切りなら —— に直してください`); look[f] = '（意図した書き方か確かめる）' }
+    if (n !== v) { add('dash', 'check', 'auto', `「${LABEL[f]}」欄のダッシュを、——（U+2014を2個）にそろえます。今は${[...new Set((v.match(/[—―─]+/g) || []).filter((m) => m.length === 2 && m !== '——').map(CODE))].join('、')}です`); next[f] = n }
+    if ((n.match(/[—―─]+/g) || []).some((m) => m.length !== 2)) { add('dash-single', 'check', 'manual', `「${LABEL[f]}」欄に、2個並びではないダッシュがあります。副題の区切りなら —— に直してください`); look[f] = '（意図した書き方か確かめる）'; dashes.add(f) }
   }
 
   // 数字の欄とそのほかの欠け
@@ -270,7 +294,7 @@ export function check(d, { styles = {}, readings = {} } = {}) {
 
   next.extra = extra.toString()
   const changes = []
-  const show = (cs) => cs.map((c) => `${{ author: '著者', editor: '編者', translator: '訳者', contributor: '寄稿者' }[c.creatorType] || c.creatorType}：${c.name || `${c.lastName}／${c.firstName}`}`).join('\n')
+  const show = (cs) => cs.map((c) => `${ROLE[c.creatorType] || c.creatorType}：${c.name || `${c.lastName}／${c.firstName}`}`).join('\n')
   if (show(d.creators || []) !== show(next.creators)) changes.push({ field: 'creators', label: LABEL.creators, before: show(d.creators || []), after: show(next.creators) })
   for (const f of CHANGEABLE) if ((d[f] || '') !== (next[f] || '')) changes.push({ field: f, label: LABEL[f], before: d[f] || '', after: next[f] || '' })
 
@@ -281,6 +305,12 @@ export function check(d, { styles = {}, readings = {} } = {}) {
     if (row) { row.after = field === 'extra' ? after : `${row.after}\n${after}`; row.todo = true } else rows.push({ field, label: LABEL[field], before, after, todo: true })
   }
   for (const [f, text] of Object.entries(look)) put(f, f === 'creators' ? show(d.creators || []) : String(d[f] || ''), f === 'extra' ? `${next.extra}\n${text}` : text)
+  for (const row of rows) if (dashes.has(row.field)) row.dash = true
+  if (ask.length) {
+    let row = rows.find((c) => c.field === 'creators')
+    if (!row) rows.unshift(row = { field: 'creators', label: LABEL.creators, before: show(d.creators || []), after: show(next.creators) })
+    Object.assign(row, { todo: true, ask })
+  }
   if (Object.keys(todo).length) {
     const draft = new Extra(next.extra)
     const NAME = { 'original-author': 'Original Author', 'original-title': 'Original Title', 'original-date': 'Original Date' }

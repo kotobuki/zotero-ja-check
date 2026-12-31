@@ -5,7 +5,7 @@ const h = (tag, props = {}, ...kids) => {
   for (const [k, v] of Object.entries(props)) k.includes('-') || k === 'role' ? e.setAttribute(k, v) : (e[k] = v)
   e.append(...kids.flat().filter((x) => x != null)); return e
 }
-const FIX = { auto: '修正案あり', choose: '読みを選ぶ', manual: '手で確認' }
+const FIX = { auto: '修正案あり', choose: '読みを選ぶ', name: '名前を確認', manual: '手で確認' }
 let data = null
 let filter = 'all'
 let query = ''
@@ -80,8 +80,65 @@ function renderHistory() {
       return h('article', {}, h('h2', {}, `${new Date(x.at).toLocaleString('ja-JP')}　${x.items.length}件`), h('details', {}, h('summary', {}, '文献の一覧'), h('ul', {}, x.items.map((i) => h('li', {}, `${i.title || '（題名なし）'}：${STATUS[i.status] || i.status}`)))), box, b)
     }), data.history.length ? '' : h('p', {}, 'まだ書き込んでいません。'))
 }
-const diff = (rows) => h('div', { className: 'diff' }, ['', '今の内容', '修正案'].map((t) => h('span', { className: 'h hh' }, t)),
-  rows.flatMap((c) => [h('span', { className: 'h' }, c.label), h('pre', { className: 'before' }, c.before || '（空）'), h('pre', { className: c.todo ? 'after todo' : 'after' }, c.after || '（空）')]))
+// 変わる部分だけを目立たせる。変わらない行は薄くし、変わる行は、変わる語や記号に印を付ける
+const words = (s) => s.match(/[—―─]+|\s+|\|+|[^\s|,，、：:／・—―─]+|./gu) || []
+function common(a, b) {
+  const t = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1])
+  const A = new Set(); const B = new Set()
+  for (let i = 0, j = 0; i < a.length && j < b.length;) { if (a[i] === b[j]) { A.add(i++); B.add(j++) } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++ }
+  return [A, B]
+}
+const marked = (list, keep) => {
+  const out = []
+  list.forEach((w, i) => { const on = !keep.has(i); const last = out.at(-1); if (last?.on === on) last.s += w; else out.push({ on, s: w }) })
+  return out.map(({ on, s }) => (on ? h('mark', { className: /^[—―─]+$/.test(s) ? 'dash' : '' }, s) : s))
+}
+function compare(before, after) {
+  const a = before.split('\n'); const b = after.split('\n')
+  const [A, B] = common(a, b)
+  const head = (s) => s.match(/^[^:：]+[:：]/)?.[0].toLowerCase()
+  const one = a.length === 1 && b.length === 1
+  const free = b.map((_, i) => i).filter((i) => !B.has(i))
+  const pair = new Map()
+  a.forEach((s, i) => { if (A.has(i)) return; const k = free.findIndex((j) => one || (head(s) && head(b[j]) === head(s))); if (k >= 0) pair.set(i, free.splice(k, 1)[0]) })
+  const left = a.map((s, i) => (A.has(i) ? h('span', { className: 'line same' }, s) : null)); const right = b.map((s, i) => (B.has(i) ? h('span', { className: 'line same' }, s) : null))
+  for (const [i, j] of pair) { const x = words(a[i]); const y = words(b[j]); const [X, Y] = common(x, y); left[i] = h('span', { className: 'line' }, marked(x, X)); right[j] = h('span', { className: 'line' }, marked(y, Y)) }
+  const rest = (lines, texts) => lines.map((l, i) => l || h('span', { className: 'line' }, texts[i] ? h('mark', {}, texts[i]) : ''))
+  return [rest(left, a), rest(right, b)]
+}
+// 1つの欄に入った名前を、その場で確定する。候補が正しければ「OK」だけでよい
+function nameForm(q, r) {
+  const f = h('input', { value: q.family, lang: 'ja', 'aria-label': `「${q.name}」の姓` }); const g = h('input', { value: q.given, lang: 'ja', 'aria-label': `「${q.name}」の名` })
+  const err = h('span', { className: 'error', role: 'alert' })
+  const send = async (body) => {
+    const mine = selected.has(r.key); const y = scrollY
+    try {
+      data = await call('name', { name: q.name, ...body })
+      // この文献は利用者がいま確かめたので、選択を保つ
+      const now = data.results.find((x) => x.key === r.key)
+      if (mine && now?.changes.length) selected.set(r.key, print(now))
+      render(); scrollTo({ top: y })
+    } catch (e) { err.textContent = e.message }
+  }
+  const ok = h('button', { type: 'submit', className: q.group ? '' : 'main' }, 'OK')
+  const keep = h('button', { type: 'button', className: q.group ? 'main' : '', onclick: () => send({ single: true }) }, '1つの欄のまま')
+  return h('form', { className: 'ask', onsubmit: (e) => { e.preventDefault(); send({ family: f.value, given: g.value }) } },
+    h('span', { className: 'sub' }, `「${q.name}」を確かめる`), h('label', {}, '姓', f), h('label', {}, '名', g), ok, keep, err)
+}
+const ROLE = { author: '著者', editor: '編者', translator: '訳者', contributor: '寄稿者' }
+function cells(c, r) {
+  if (!c.before && !c.ask) return [['（空）'], [c.todo ? c.after : h('mark', {}, c.after)]]
+  if (c.todo && /^（[^）]*）$/.test(c.after)) return [c.dash ? marked(words(c.before), new Set(words(c.before).map((w, i) => (/^[—―─]+$/.test(w) && w.length !== 2 ? -1 : i)))) : [c.before || '（空）'], [c.after]]
+  const [a, b] = compare(c.before, c.after || '（空）')
+  if (c.ask && r) {
+    const wait = [...c.ask]
+    b.forEach((l, i) => { const k = wait.findIndex((q) => l.textContent === `${ROLE[q.role] || q.role}：${q.name}`); if (k >= 0) b[i] = nameForm(wait.splice(k, 1)[0], r) })
+  }
+  return [a, b]
+}
+const diff = (rows, r) => h('div', { className: 'diff' }, ['', '今の内容', '修正案'].map((t) => h('span', { className: 'h hh' }, t)),
+  rows.flatMap((c) => { const [a, b] = cells(c, r); return [h('span', { className: 'h' }, c.label), h('div', { className: 'pre before' }, a), h('div', { className: c.todo ? 'pre after todo' : 'pre after' }, b)] }))
 const link = (key) => h('a', { href: `zotero://select/library/items/${encodeURIComponent(key)}` }, 'Zoteroで開く')
 const names = (cs) => cs.map((c) => c.name || (/^[A-Za-zÀ-ɏ]/.test(c.lastName) ? `${c.lastName} ${c.firstName}` : `${c.lastName}${c.firstName}`)).join('、')
 
@@ -114,14 +171,15 @@ function itemCard(r) {
   const box = r.changes.length && data.writable ? h('label', { className: 'pick' }, h('input', { type: 'checkbox', checked: selected.has(r.key), onchange: (e) => { e.target.checked ? selected.set(r.key, print(r)) : selected.delete(r.key); renderPick() } }), 'この修正案を書き込む') : null
   return h('article', {}, box, h('h2', {}, r.title || '（題名なし）'), h('p', { className: 'sub' }, [names(r.creators), r.date].filter(Boolean).join('　'), '　', link(r.key)),
     h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text)))),
-    r.rows.length ? diff(r.rows) : null,
-    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、（　）の部分を確かめるか、入力する必要があります。') : null)
+    r.rows.length ? diff(r.rows, r) : null,
+    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、名前の確認か、（　）の部分の確認や入力が必要です。') : null)
 }
 
 function renderAuthors() {
   const intro = h('p', { className: 'sub' }, data.dictionary ? '辞書による候補です。誤りもあるため、必ず確かめてから確定してください。候補になければ、直接入力できます。' : '辞書を使えないため、読みを直接入力してください。')
   const done = data.confirmed.length ? h('details', {}, h('summary', {}, `確認済みの読み（${data.confirmed.length}人）`), h('ul', {}, data.confirmed.map((c) => h('li', {}, `${person(c.key)}：${c.family} ${c.given}　`, h('button', { onclick: () => load('forget', { key: c.key }) }, '取り消す'))))) : null
-  $('authors').replaceChildren(intro, ...data.authors.map(authorCard), ...(done ? [done] : []))
+  const fixed = data.names.length ? h('details', {}, h('summary', {}, `確認済みの名前（${data.names.length}件）`), h('ul', {}, data.names.map((n) => h('li', {}, `${n.name}：${n.single ? '1つの欄のまま' : `${n.family}／${n.given}`}　`, h('button', { onclick: () => load('unname', { name: n.name }) }, '取り消す'))))) : null
+  $('authors').replaceChildren(intro, ...data.authors.map(authorCard), ...[done, fixed].filter(Boolean))
 }
 function authorCard(a) {
   const d = (drafts[a.key] ??= { family: a.family[0] || '', given: a.given[0] || '', latin: '' })

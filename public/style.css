@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:light-dark(#f7f7f5,#1b1c1e);--card:light-dark(#fff,#26282b);--line:light-dark(#d9d9d4,#404348);--text:light-dark(#222,#e8e8e6);--sub:light-dark(#5e5e5a,#a9abad);--accent:light-dark(#1d5fa8,#8bbcf0);--del:light-dark(#fbe9e7,#4a2b29);--add:light-dark(#e5f3e8,#233f2b);--warn:light-dark(#8a4b00,#f0b866)}
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f5,#1b1c1e);--card:light-dark(#fff,#26282b);--line:light-dark(#d9d9d4,#404348);--text:light-dark(#222,#e8e8e6);--sub:light-dark(#5e5e5a,#a9abad);--accent:light-dark(#1d5fa8,#8bbcf0);--del:light-dark(#fbe9e7,#4a2b29);--add:light-dark(#e5f3e8,#233f2b);--del2:light-dark(#f3b7b0,#8a3f3a);--add2:light-dark(#a9dcb5,#2f7a48);--warn:light-dark(#8a4b00,#f0b866)}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:1000px;padding:24px 20px 120px;background:var(--bg);color:var(--text);font:15px/1.7 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
 h1{font-size:22px;margin:0}h2{font-size:16px;margin:0;line-height:1.5}
@@ -16,7 +16,7 @@ article{background:var(--card);border:1px solid var(--line);border-radius:10px;p
 article ul{list-style:none;margin:8px 0;padding:0}article li{display:flex;gap:10px;margin:4px 0}
 .tag{flex:none;align-self:start;margin-top:2px;width:7.6em;text-align:center;font-size:12px;border:1px solid var(--line);border-radius:5px;padding:0 4px}.tag.auto{background:var(--add)}.tag.choose{color:var(--accent);border-color:currentColor}.tag.manual{color:var(--warn);border-color:currentColor}
 .diff{display:grid;grid-template-columns:7.6em 1fr 1fr;gap:6px 10px;margin-top:10px}.diff>*{min-width:0}.diff .h{font-size:12px;color:var(--sub)}
-pre{margin:0;padding:6px 10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,"Hiragino Sans","Noto Sans JP",monospace}.before{background:var(--del)}.after{background:var(--add)}.after.todo{background:none;outline:1px dashed var(--warn);outline-offset:-1px}
+.pre{margin:0;padding:6px 10px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 ui-monospace,"Hiragino Sans","Noto Sans JP",monospace}.before{background:var(--del)}.after{background:var(--add)}.after.todo{background:none;outline:1px dashed var(--warn);outline-offset:-1px}
 .names{display:flex;flex-wrap:wrap;gap:12px 24px;margin:10px 0}.names label{display:block;font-size:13px;color:var(--sub)}.names input{width:13em}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;max-width:22em}.chips button{padding:1px 9px;font-size:13px}.chips button[aria-pressed=true]{border-color:var(--accent);background:var(--add)}
 a{color:var(--accent)}.error{color:var(--warn);font-weight:600}
@@ -26,4 +26,8 @@ button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}
 dialog{width:min(900px,calc(100vw - 24px));max-height:90vh;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:20px}dialog::backdrop{background:#0008}
 .scroll{max-height:50vh;overflow:auto;border-block:1px solid var(--line)}.scroll section{padding:10px 0}h3{font-size:14px;margin:0}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
 .result strong{margin-right:14px}.result{border-color:var(--accent)}.result li{color:var(--warn)}details{margin:6px 0 10px}
+.line{display:block;min-height:1.6em}.same{color:var(--sub);opacity:.75}
+mark{color:inherit;border-radius:3px;padding:1px 0;text-decoration:underline 2px;text-underline-offset:4px;font-weight:600}.pre mark.dash{text-decoration:none;padding:2px 5px;margin:0 2px}.before mark{background:var(--del2)}.after mark{background:var(--add2)}
+.ask{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:4px 0;padding:8px;border:1px solid var(--warn);border-radius:7px;font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}.ask .sub{flex-basis:100%;margin:0}.ask input{width:7.5em;margin-left:4px;padding:3px 7px}.ask button{padding:3px 10px}.ask .error:empty{display:none}
+.tag.name{color:var(--warn);border-color:currentColor}
 @media(max-width:640px){.diff{grid-template-columns:1fr}.diff .hh{display:none}}

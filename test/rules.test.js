@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { check, checkAll } from '../src/rules.js'
+import { guessName } from '../src/names.js'
 import { toLatin } from '../src/kana.js'
 import { Extra } from '../src/extra.js'
 
@@ -172,4 +173,32 @@ test('手で確認する指摘にも今の内容を並べ、書き換え案は�
   assert.match(row(r, 'extra').after, /Original Author: （Maria van Alba を、姓 \|\| 名 の形に）\nOriginal Title: （原題）\nOriginal Date: （原著の出版年）/)
   assert.equal(row(r, 'publisher').after, '（入力が必要）')
   for (const x of [d, book({ creators: [c('Aoki', 'Hanako')] }), book({ creators: [{ creatorType: 'author', name: '青木花子' }] }), book({ creators: [] })]) assert.ok(check(x).rows.length, JSON.stringify(x.creators))
+})
+test('1つの欄に入った名前は、確定してから分ける。団体名はそのまま残す', () => {
+  const d = book({ creators: [{ creatorType: 'author', name: '青木花子' }], extra: 'name-kana: あおき || はなこ' })
+  const r = check(d)
+  assert.equal(only(r, 'single-field').fix, 'name')
+  assert.deepEqual(r.changes, [])
+  assert.deepEqual(row(r, 'creators').ask, [{ name: '青木花子', role: 'author', family: '青木', given: '花子', group: false }])
+  const split = check(d, { names: { 青木花子: { family: '青木', given: '花子' } } })
+  assert.deepEqual(split.next.creators, [{ creatorType: 'author', lastName: '青木', firstName: '花子' }])
+  assert.deepEqual(check(split.next).issues, [])
+  const group = check(book({ creators: [{ creatorType: 'author', name: '架空省' }] }), { names: { 架空省: { single: true } } })
+  assert.deepEqual([group.issues, group.rows], [[], []])
+})
+test('カナの訳者は1つの欄が正しい。分けてあればまとめる', () => {
+  const d = (t) => book({ creators: [c('青木', '花子'), t], extra: 'name-kana: あおき || はなこ\nOriginal Author: A || B\nOriginal Title: C\nOriginal Date: 2000' })
+  const ok = { creatorType: 'translator', name: 'アンナ・ロッシ' }
+  assert.deepEqual(check(d(ok)).issues, [])
+  assert.deepEqual(check(d(c('ロッシ', 'アンナ', 'translator'))).next.creators[1], ok)
+  assert.deepEqual(check(d(c('ロッシ', '，アンナ', 'translator'))).changes, [])
+})
+test('名前の候補', () => {
+  for (const [n, f, g] of [['ジャン・マリア・ロッシ', 'ロッシ', 'ジャン・マリア'], ['ロッシ，アンナ', 'ロッシ', 'アンナ'], ['青木 花子', '青木', '花子'], ['山田一', '山田', '一']]) assert.deepEqual(guessName(n), { family: f, given: g, group: false })
+  for (const n of ['架空省', '架空学会', '架空研究所', 'アルバ', '架空の本を読む集い']) assert.equal(guessName(n).group, true, n)
+})
+test('ダッシュの指摘に、今の文字の番号を書く', () => {
+  assert.match(only(check(book({ title: '架空――副題', extra: 'name-kana: あおき || はなこ' })), 'dash').text, /今はU\+2015を2個です/)
+  assert.match(only(check(book({ title: '架空—―副題', extra: 'name-kana: あおき || はなこ' })), 'dash').text, /今はU\+2014とU\+2015です/)
+  assert.equal(row(check(book({ title: '架空―副題' })), 'title').dash, true)
 })

@@ -345,5 +345,58 @@
     }
    ]
   }
+ },
+ {
+  "key": "DEMO0016",
+  "version": 1,
+  "data": {
+   "key": "DEMO0016",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "jpn",
+   "extra": "original-title: Filosofia immaginaria\nname-kana: ベルナ, ルカ\nOriginal Author: Luca Berna\nOriginal Date: 2005",
+   "title": "架空の哲学――手がかり",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "ベルナ",
+     "firstName": "ルカ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "山田",
+     "firstName": "太郎"
+    },
+    {
+     "creatorType": "translator",
+     "name": "アンナ・ロッシ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "アルバ",
+     "firstName": "マリア"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0017",
+  "version": 1,
+  "data": {
+   "key": "DEMO0017",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "ja",
+   "extra": "name-kana: たかはし || さぶろう",
+   "title": "架空の図鑑",
+   "creators": [
+    {
+     "creatorType": "author",
+     "name": "高橋三郎"
+    }
+   ]
+  }
  }
 ]
