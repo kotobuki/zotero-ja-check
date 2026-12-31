@@ -161,3 +161,5 @@ Zoteroなしで試すには、`npm install` の後に `npm run demo` を実行�
 ## ライセンス
 
 [MIT License](LICENSE)で公開しています。上のソフトウェアと辞書には、それぞれのライセンスが適用されます。
+
+プログラム、テスト、このREADMEの作成には、AnthropicのClaudeを使用しました。
