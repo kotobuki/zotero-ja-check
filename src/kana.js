@@ -2,7 +2,7 @@ export const toHiragana = (s) => String(s).replace(/[ァ-ヶ]/g, (c) => String.f
 export const isKanaName = (s) => /^[゠-ヿ＝=\-－\s.．]+$/.test(s || '') && /[ァ-ヶ]/.test(s)
 export const hasKanji = (s) => /[\p{Script=Han}々〆ヶ]/u.test(s || '')
 export const hasJapanese = (s) => /[\p{Script=Han}ぁ-ゖァ-ヺ]/u.test(s || '')
-export const isReading = (s) => /^[ぁ-ゖァ-ヺー・，,、;；|\s]+$/.test(s || '') && /[ぁ-ゖァ-ヺ]/.test(s)
+export const isReading = (s) => /^[ぁ-ゖァ-ヺー・゠=＝，,、;；|\s]+$/.test(s || '') && /[ぁ-ゖァ-ヺ]/.test(s)
 
 const BASE = {}
 const rows = [

@@ -2,13 +2,42 @@ import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { checkAll, splitKana } from './rules.js'
+import { checkAll } from './rules.js'
 import { createHistory } from './history.js'
 import { changesType, same } from './zotero.js'
 import { isReading, toHiragana, toLatin } from './kana.js'
 
 const PUBLIC = path.join(import.meta.dirname, '../public')
 const FILES = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] }
+
+// 入力された内容を整え、使えない書き方を断る
+function clean(e, x) {
+  const tidy = (v) => String(v ?? '').replace(/[\s　]+/g, ' ').trim()
+  const key = e.id.match(/^(?:extra|fill):([\w-]+)/)?.[1] || e.id
+  if ('family' in e) {
+    const v = { family: tidy(x.family), given: tidy(x.given) }
+    if (!v.family) throw new Error('姓を入力してください。姓だけの著者なら、名は空欄で構いません')
+    if (/[／|]/.test(v.family + v.given)) throw new Error('「／」や「|」は使わず、姓と名をそれぞれの欄に入力してください')
+    return v
+  }
+  const v = tidy(x.value)
+  if (!v) { if (e.blank) return ''; throw new Error('この項目は空にできません') }
+  if (/^creators:/.test(e.id) && /[／|]/.test(v)) throw new Error('「／」や「|」は使えません。「アンナ・ロッシ」のように、出版物のとおりに1つの名前として入力してください')
+  if (/（[^）]*）/.test(v) && e.fill && key !== 'title' && v === e.auto) throw new Error('（　）の部分を入力してください')
+  if (key === 'language' && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(v)) throw new Error('言語は、ja、en、fr のような記号で入力してください')
+  if (key === 'editorial-director' && !v.includes('||')) throw new Error('姓と名の間を、半角の「||」で区切ってください')
+  if (['original-author', 'name-apa', 'name-latin'].includes(key)) {
+    if (!v.includes('||') && /[\s,，]/.test(v)) throw new Error('姓と名の間を、半角の「||」で区切ってください')
+    if (/\|\|\s*(・|$)/.test(v)) throw new Error('「||」の後に、名を入力してください')
+  }
+  if (key === 'original-date' && !/\d/.test(v)) throw new Error('原著の出版年は、数字で入力してください')
+  if (key === 'name-kana') {
+    const solo = e.solo || []
+    const parts = v.split('、')
+    if (!isReading(v) || parts.length !== solo.length || parts.some((p, i) => { const n = p.split('||').map((q) => q.trim()); return n.includes('') || (n.length !== 2 && !(n.length === 1 && solo[i])) })) throw new Error(`姓と名の間は「||」、人と人の間は「、」で区切り、${solo.length}人分の読みを、ひらがなかカタカナで入力してください`)
+  }
+  return v
+}
 
 export async function startServer({ zotero, reader, readingsFile, historyDir, port = 0 }) {
   const token = randomBytes(18).toString('base64url')
@@ -121,24 +150,27 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
       names = { ...names, [name]: b.single ? { single: true } : { family, given } }
       await store(namesFile, names); return report(b.styles || {})
     },
-    // 修正案の1行を書き換える。value を空にすると、その行は加えない（変えない）
+    // 修正案の書き換えと、（　）の部分の入力。list: [{ id, value | family, given } | { id, act }]
+    // act は「元に戻す」などの操作の番号。1つでも誤りがあれば、どれも保存しない
     edit: async (b) => {
       const r = (await report(b.styles || {})).results.find((x) => x.key === b.key)
-      const e = r?.rows.flatMap((x) => x.edit || []).find((x) => x.id === b.id)
-      if (!e) throw new Error('この修正案は、もう変わっています。画面を読み直してください。')
-      const clean = (v) => String(v ?? '').replace(/[\s　]+/g, ' ').trim()
-      let value
-      if ('family' in e) {
-        value = { family: clean(b.family), given: clean(b.given) }
-        if (!value.family || !value.given) throw new Error('姓と名の両方を入力してください')
-      } else {
-        value = clean(b.value)
-        if (!value && !e.blank) throw new Error('この項目は空にできません')
-        if (value && e.id === 'language' && !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) throw new Error('言語は、ja、en、fr のような記号で入力してください')
-        if (value && String(e.value).includes('||') && !value.includes('||')) throw new Error('姓と名の間を、半角の「||」で区切ってください')
-        if (e.id === 'extra:name-kana:0' && (!isReading(value) || value.split('||').length !== String(e.value).split('||').length || !splitKana(value, splitKana(e.value)?.length))) throw new Error('姓と名の間は「||」、人と人の間は「、」で区切り、今の案と同じ人数分の読みを入力してください')
+      const lines = r?.rows.flatMap((x) => x.edit || []) || []
+      const mine = { ...edits[b.key] }
+      for (const x of b.list || [b]) {
+        const e = lines.find((l) => (x.act === undefined ? l.id === x.id : l.text === x.text && l.acts?.some((a) => a.id === x.id && a.label === x.act)))
+        if (!e) throw new Error('この修正案は、もう変わっています。画面を読み直してください。')
+        const act = x.act === undefined ? null : e.acts.find((a) => a.id === x.id && a.label === x.act)
+        const value = act ? act.value : clean(e, x)
+        const id = act ? act.id : e.id
+        // 入力した行を取り消すと、（　）の表示に戻る
+        const typed = id.startsWith('extra:') ? id.replace(/^extra:/, 'fill:') : `fill:${id}:0`
+        if (value === '' && mine[typed]) { delete mine[typed]; delete mine[id]; continue }
+        const [, kind, n] = id.match(/^(keep|print):(\d+)$/) || []
+        if (kind === 'keep') { delete mine[`creators:${n}`]; if (mine[`print:${n}`]) { delete mine[`print:${n}`]; continue } }
+        if (kind === 'print') delete mine[`keep:${n}`]
+        mine[id] = { base: act ? act.auto : e.auto, value, share: r.share[id] }
       }
-      edits[b.key] = { ...edits[b.key], [e.id]: { base: e.auto, value, share: r.share[e.id] } }
+      edits[b.key] = mine
       return report(b.styles || {})
     },
     unedit: async (b) => { delete edits[b.key]; return report(b.styles || {}) },

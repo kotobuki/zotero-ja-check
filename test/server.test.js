@@ -196,10 +196,90 @@ test('修正案を項目ごとに書き換え、同じ著者の文献にも使�
   r = await post('edit', { key: 'K1', id: 'creators:0', family: 'ナギ', given: 'ペーテル' })
   assert.match(r.results[0].changes.find((c) => c.field === 'creators').after, /ナギ／ペーテル/)
   r = await post('edit', { key: 'K1', id: 'extra:name-apa:0', value: '' }); assert.doesNotMatch(extra(r), /name-apa/)
-  for (const bad of [{ id: 'extra:name-kana:0', value: '' }, { id: 'extra:name-kana:0', value: 'ナジ ペーテル' }, { id: 'extra:name-kana:0', value: 'ナジ || ペーテル、アオキ || ハナコ' }, { id: 'extra:original-author:0', value: 'Péter Nagy' }, { id: 'language', value: '日本語' }, { id: 'creators:0', family: '', given: 'x' }, { id: 'title', value: 'x' }]) assert.equal((await raw('edit', { key: 'K1', ...bad })).status, 500, JSON.stringify(bad))
+  for (const bad of [{ id: 'extra:original-author:0', value: '' }, { id: 'extra:name-kana:0', value: 'ナジ ペーテル' }, { id: 'extra:name-kana:0', value: 'ナジ || ペーテル、アオキ || ハナコ' }, { id: 'extra:original-author:0', value: 'Péter Nagy' }, { id: 'language', value: '日本語' }, { id: 'creators:0', family: '', given: 'x' }, { id: 'creators:0', family: 'ナ／ギ', given: '' }, { id: 'title', value: 'x' }]) assert.equal((await raw('edit', { key: 'K1', ...bad })).status, 500, JSON.stringify(bad))
   const { changes } = r.results[0]
   r = await post('write', { selected: [{ key: 'K1', changes }] })
   assert.equal(r.done[0].status, 'written')
   assert.match((await post('check')).results[1].changes.find((c) => c.field === 'extra').after, /name-full/)
   r = await post('undo', { id: r.history[0].id }); assert.equal(r.done[0].status, 'undone')
+})
+// 1件の架空の文献で、画面からの操作を試す
+async function desk(t, ...items) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'zjc-'))
+  const data = items.map((x, i) => ({ data: { key: `K${i + 1}`, version: 1, itemType: 'book', title: '架空の本', date: '2020', publisher: '架空書店', language: 'jpn', extra: '', ...x } }))
+  const { server, token, url } = await startServer({ zotero: createDemo(data), readingsFile: path.join(dir, 'r.json'), historyDir: path.join(dir, 'h') })
+  t.after(() => server.close())
+  const raw = (name, body = {}) => fetch(`${url.split('/#')[0]}/api/${name}`, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify({ styles: { notes: true, apa: true }, ...body }) })
+  const o = { r: null, raw }
+  o.post = async (name, body) => { const res = await raw(name, body); const v = await res.json(); assert.equal(res.status, 200, v.error); o.r = v; return v }
+  o.after = (f, i = 0) => o.r.results[i].changes.find((c) => c.field === f)?.after
+  o.lines = (i = 0) => o.r.results[i].rows.flatMap((c) => c.edit || [])
+  o.press = (label, text, i = 0) => { const q = o.lines(i).find((l) => l.text.includes(text) && l.acts?.some((a) => a.label === label)); assert.ok(q, `${label}：${text}`); return o.post('edit', { key: `K${i + 1}`, id: q.acts.find((a) => a.label === label).id, text: q.text, act: label }) }
+  o.codes = (i = 0) => o.r.results[i].issues.map((x) => x.code)
+  o.write = async (i = 0) => { const v = await o.post('write', { selected: [{ key: `K${i + 1}`, changes: o.r.results[i].changes }] }); assert.equal(v.done[0].status, 'written'); return v }
+  await o.post('check'); return o
+}
+const who = (creatorType, lastName, firstName) => ({ creatorType, lastName, firstName })
+test('著者名を書き換えると、name-kana も変わる。「゠」を使える', async (t) => {
+  const o = await desk(t, { language: 'ja', extra: 'name-kana: ナジ, アンナ=マリア', creators: [who('author', 'Nagy', 'Anna-Mária')] })
+  await o.post('edit', { key: 'K1', id: 'creators:0', family: 'ナジ', given: 'アンナ゠マリア' })
+  assert.equal(o.after('extra'), 'name-kana: ナジ || アンナ゠マリア\nOriginal Author: Nagy || Anna-Mária\nname-full: アンナ゠マリア・ナジ\nname-apa: ナジ || A.-M.')
+  await o.post('edit', { key: 'K1', id: 'extra:name-kana:0', value: 'ナージ || アンナ゠マリア' })
+  assert.match(o.after('extra'), /name-kana: ナージ \|\| アンナ゠マリア/)
+  await o.write(); assert.deepEqual(o.codes(), ['kana-name'])
+})
+test('（　）の部分を入力し、取り消せる。同じ著者の文献にも原著者名を使う', async (t) => {
+  const item = { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎')], extra: 'name-kana: アルバ || マリア', publisher: '' }
+  const o = await desk(t, item, { ...item, title: '架空の続編' })
+  const fills = o.lines().filter((q) => q.fill).map((q) => q.id)
+  assert.deepEqual(fills, ['fill:original-author:0', 'fill:original-title:0', 'fill:original-date:0', 'fill:name-apa:0', 'fill:name-latin:0', 'fill:publisher:0'])
+  assert.equal((await o.raw('edit', { key: 'K1', list: [{ id: 'fill:original-title:0', value: 'Il giardino' }, { id: 'fill:original-author:0', value: 'Maria Alba' }] })).status, 500)
+  await o.post('check'); assert.doesNotMatch(o.after('extra'), /giardino/)
+  await o.post('edit', { key: 'K1', list: [{ id: 'fill:original-author:0', value: 'Alba || Maria' }, { id: 'fill:original-title:0', value: 'Il giardino' }, { id: 'fill:publisher:0', value: '架空出版' }] })
+  assert.match(o.after('extra'), /Original Author: Alba \|\| Maria\nOriginal Title: Il giardino/)
+  assert.match(o.after('extra'), /name-apa: アルバ \|\| M\./); assert.equal(o.after('publisher'), '架空出版')
+  assert.match(o.after('extra', 1), /Original Author: Alba \|\| Maria/)
+  assert.deepEqual(o.lines().filter((q) => q.fill).map((q) => q.id), ['fill:original-date:0'])
+  await o.press('加えない', 'Original Title'); assert.ok(o.lines().some((q) => q.id === 'fill:original-title:0'))
+  await o.press('元に戻す', '架空出版'); assert.ok(o.lines().some((q) => q.id === 'fill:publisher:0'))
+  await o.write(); await o.post('undo', { id: o.r.history[0].id }); assert.equal(o.r.done[0].status, 'undone')
+})
+test('ローマ字の著者名に、和文の表記を入力する', async (t) => {
+  const o = await desk(t, { language: 'ja', extra: 'original-title: Il giardino\nname-kana: Alba, Maria', creators: [who('author', 'Alba', 'Maria'), who('translator', '山田', '太郎')] })
+  assert.equal(o.after('extra'), undefined)
+  await o.post('edit', { key: 'K1', list: [{ id: 'print:0', family: 'アルバ', given: 'マリア' }] })
+  assert.equal(o.after('creators'), '著者：アルバ／マリア\n訳者：山田／太郎'); assert.equal(o.after('language'), 'jpn')
+  assert.equal(o.after('extra'), 'original-title: Il giardino\nname-kana: アルバ || マリア\nOriginal Author: Alba || Maria\nname-full: マリア・アルバ\nname-apa: アルバ || M.')
+  await o.press('元に戻す', '著者：'); assert.equal(o.after('creators'), undefined); assert.ok(o.lines().some((q) => q.id === 'print:0'))
+  const k = await desk(t, { language: 'ja', creators: [who('author', 'Aoki', 'Hanako')] })
+  await k.post('edit', { key: 'K1', id: 'print:0', family: '青木', given: '花子' })
+  assert.doesNotMatch(k.after('extra') || '', /Original Author/); assert.ok(k.codes().includes('kana-missing'))
+})
+test('姓を先にする、元に戻す', async (t) => {
+  const item = { creators: [who('author', 'ハン', 'ミナ'), who('translator', 'ソ', 'ユリ'), who('translator', 'イム', 'ハナ')], extra: 'name-kana: ハン || ミナ' }
+  const o = await desk(t, item, { ...item, title: '架空の続編' })
+  assert.match(o.after('creators'), /訳者：ユリ・ソ\n訳者：ハナ・イム/); assert.match(o.after('extra'), /name-full: ミナ・ハン/)
+  await o.press('姓を先にする', 'ユリ・ソ'); await o.press('姓を先にする', 'ミナ・ハン')
+  assert.match(o.after('creators'), /訳者：ソ・ユリ\n訳者：ハナ・イム/); assert.match(o.after('extra'), /name-full: ハン・ミナ/)
+  assert.match(o.after('creators', 1), /訳者：ソ・ユリ/); assert.match(o.after('extra', 1), /name-full: ハン・ミナ/)
+  await o.press('名を先にする', 'ソ・ユリ'); assert.match(o.after('creators'), /ユリ・ソ/)
+  await o.press('元に戻す', 'ハナ・イム'); assert.match(o.after('creators'), /訳者：ユリ・ソ\n訳者：イム／ハナ/)
+  assert.equal((await o.raw('edit', { key: 'K1', id: 'creators:1', value: 'ソ／ユリ' })).status, 500)
+  await o.write(); assert.match((await o.post('check')).results[0].people, /訳者：ユリ・ソ、イムハナ/)
+})
+test('訳者を監訳者に移し、重複を指摘する', async (t) => {
+  const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '青木', '花子'), who('translator', '佐藤', '次郎：監訳'), who('translator', '山田', '太郎')], extra: 'name-kana: アルバ || マリア' })
+  await o.press('監訳者にする', '青木')
+  assert.equal(o.after('creators'), '著者：アルバ／マリア\n訳者：山田／太郎'); assert.match(o.after('extra'), /Editorial Director: 青木 \|\| 花子\nEditorial Director: 佐藤 \|\| 次郎/)
+  await o.write()
+  const p = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '青木', '花子')], extra: 'name-kana: アルバ || マリア\nEditorial Director: 青木 || 花子' })
+  assert.ok(p.codes().includes('director-twice'))
+  await p.press('訳者から外す', '青木'); assert.equal(p.after('creators'), '著者：アルバ／マリア')
+  assert.equal(p.after('extra').match(/Editorial Director/g).length, 1); assert.ok(!p.codes().includes('director-twice'))
+})
+test('姓だけの著者を扱う', async (t) => {
+  const o = await desk(t, { language: 'ja', extra: 'name-kana: アルバ, マリア', creators: [who('author', 'Alba', 'Maria')] })
+  await o.post('edit', { key: 'K1', id: 'creators:0', family: 'アルバ', given: '' })
+  assert.equal(o.after('extra'), 'name-kana: アルバ\nOriginal Author: Alba || Maria\nname-full: アルバ\nname-apa: アルバ')
+  await o.write(); assert.deepEqual(o.codes(), [])
 })

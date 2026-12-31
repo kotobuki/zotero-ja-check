@@ -216,3 +216,9 @@ test('編者だけの本では「編者」と示し、同じ著者の登録済�
   const w = { ...base, title: 'An Imaginary Book', creators: [ed('Berna', 'Luca', 'author')] }
   assert.equal(check(w, { edits: { language: { base: 'en', value: 'fr' } } }).changes[0].after, 'fr')
 })
+test('カナの著者名と name-kana の食い違いを、著者名にそろえる', () => {
+  const d = { itemType: 'book', title: '架空の本', date: '2020', publisher: '架空書店', language: 'jpn', creators: [{ creatorType: 'author', lastName: 'ベルッナ', firstName: 'ルカ' }], extra: 'name-kana: ベルナ || ルカ' }
+  const r = check(d)
+  assert.deepEqual(r.issues.map((i) => i.code), ['kana-name']); assert.equal(r.changes[0].after, 'name-kana: ベルッナ || ルカ')
+  assert.deepEqual(check({ ...d, extra: 'name-kana: ベルッナ || ルカ' }).issues, [])
+})

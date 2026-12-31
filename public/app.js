@@ -60,14 +60,14 @@ function review() {
   const list = picks()
   const mine = new Set(list.flatMap(authorsOf))
   const left = data.results.filter((r) => r.changes.length && !selected.has(r.key) && authorsOf(r).some((a) => mine.has(a)))
-  const wait = list.filter((r) => r.rows.some((c) => c.read || c.ask))
+  const wait = list.filter((r) => r.rows.some((c) => c.read || c.ask || c.edit?.some((q) => /^print:/.test(q.id))))
   const ok = h('button', { className: 'main' }, `${list.length}件を書き込む`)
   const no = h('button', { onclick: () => $('confirm').close() }, 'やめる')
   const box = h('div')
   ok.onclick = () => act('write', { selected: list.map((r) => ({ key: r.key, changes: r.changes })) }, box, [ok, no])
   $('confirm').replaceChildren(h('h2', { id: 'confirm-title' }, `${list.length}件をZoteroに書き込みます`),
     h('p', { className: 'sub' }, '（　）で示した未入力の部分は書き込みません。書き込んだ後は「書き込みの履歴」から元に戻せます。'),
-    wait.length ? h('p', { className: 'error' }, `読みか名前の確定が残っている文献が${wait.length}件あり、その部分は書き込まれません。先に「文献」の欄で確定すると、一度に書き込めます：${wait.slice(0, 3).map((r) => r.title).join('／')}${wait.length > 3 ? ' ほか' : ''}`) : '',
+    wait.length ? h('p', { className: 'error' }, `読みか名前の確認が残っている文献が${wait.length}件あり、その部分は書き込まれません。先に「文献」の欄で確定すると、一度に書き込めます：${wait.slice(0, 3).map((r) => r.title).join('／')}${wait.length > 3 ? ' ほか' : ''}`) : '',
     left.length ? h('p', { className: 'error' }, `同じ著者や編者の文献が、ほかに${left.length}件残っています。新旧の書き方が混ざると、本文中の引用に氏名全体が出ることがあります：${left.slice(0, 3).map((r) => r.title).join('／')}${left.length > 3 ? ' ほか' : ''}`) : '',
     h('div', { className: 'scroll' }, list.map((r) => h('section', {}, h('h3', {}, r.title || '（題名なし）'), about(r), diff(r.changes)))),
     box, h('div', { className: 'actions' }, no, ok))
@@ -153,38 +153,70 @@ function readingForm(keys, r) {
     }),
     h('button', { type: 'submit', className: 'main' }, people.length > 1 ? `この読みで確定（${people.length}人）` : 'この読みで確定'), err)
 }
-// 修正案の1行と、書き換えるためのボタン。押すと入力欄に変わる
+// （　）の部分の入力。ほかの項目を確定しても消えないように、書き込むまで覚えておく
+const typing = {}
+const typingOf = (q, r) => (typing[`${r.key} ${q.id}`] ??= 'family' in q ? { family: q.family, given: q.given } : { value: q.value })
+function blankInput(q, r) {
+  const t = typingOf(q, r)
+  const mk = (k, label, wide) => h('input', { value: t[k], className: wide ? 'wide' : '', placeholder: q.hint || '', 'aria-label': `${q.lead} ${label}`, oninput: (e) => { t[k] = e.target.value } })
+  return h('span', { className: 'line fill' }, q.lead ? h('span', { className: 'sub' }, q.lead) : null,
+    'family' in q ? [h('label', {}, '姓', mk('family', '姓')), h('label', {}, '名', mk('given', '名'))] : mk('value', q.hint, true))
+}
+// この文献の入力欄のうち、入力したものをまとめて使う
+function useTyped(r, err) {
+  const list = r.rows.flatMap((c) => c.edit || []).filter((q) => q.fill).map((q) => ({ q, t: typingOf(q, r) }))
+    .filter(({ q, t }) => ('family' in q ? t.family.trim() || t.given.trim() : t.value.trim() && t.value !== q.value)).map(({ q, t }) => ({ id: q.id, ...t }))
+  if (!list.length) { err.textContent = '入力欄に内容を入れてください'; return }
+  settle(r, 'edit', { key: r.key, list }, err)
+}
+// 修正案の1行と、操作のボタン。「書き換える」を押すと入力欄に変わる
 function editable(q, r, content) {
   const box = h('span', { className: 'line' })
+  const err = h('span', { className: 'error', role: 'alert' })
   const view = (focus) => {
-    const b = h('button', { type: 'button', className: 'edit', 'aria-label': `「${q.text}」を書き換える`, onclick: form }, '書き換える')
-    box.replaceChildren(...content, ' ', b); if (focus) b.focus()
+    const b = q.same ? null : h('button', { type: 'button', className: 'edit', 'aria-label': `「${q.text}」を書き換える`, onclick: form }, '書き換える')
+    const acts = (q.acts || []).map((a) => h('button', { type: 'button', className: 'edit', 'aria-label': `「${q.text}」：${a.label}`, onclick: () => settle(r, 'edit', { key: r.key, id: a.id, text: q.text, act: a.label }, err) }, a.label))
+    box.replaceChildren(...(q.same ? [h('span', { className: 'same' }, ...content)] : content), ' ', h('span', { className: 'acts' }, b, acts), err); if (focus) b.focus()
   }
   const form = () => {
     const two = 'family' in q
-    const mk = (value, label, wide) => h('input', { value, className: wide ? 'wide' : '', 'aria-label': label })
-    const inputs = two ? [mk(q.family, '姓'), mk(q.given, '名')] : [mk(q.value, q.text.slice(0, q.text.length - q.value.length) || '内容', true)]
-    const err = h('span', { className: 'error', role: 'alert' })
     const lead = q.text.slice(0, q.text.lastIndexOf(two ? `${q.family}／` : q.value))
+    const mk = (value, label, wide) => h('input', { value, className: wide ? 'wide' : '', 'aria-label': label })
+    const inputs = two ? [mk(q.family, '姓'), mk(q.given, '名')] : [mk(q.value, lead || '内容', true)]
+    err.textContent = ''
     box.replaceChildren(h('form', { className: 'ask', onsubmit: (e) => { e.preventDefault(); settle(r, 'edit', two ? { key: r.key, id: q.id, family: inputs[0].value, given: inputs[1].value } : { key: r.key, id: q.id, value: inputs[0].value }, err) } },
       lead ? h('span', { className: 'sub' }, lead) : null, two ? [h('label', {}, '姓', inputs[0]), h('label', {}, '名', inputs[1])] : inputs,
-      h('button', { type: 'submit', className: 'main' }, 'この内容にする'), h('button', { type: 'button', onclick: () => view(true) }, 'やめる'),
-      q.blank ? h('span', { className: 'sub' }, '空欄にすると、この項目は今のままにします。') : null, err))
+      h('button', { type: 'submit', className: 'main' }, 'この内容にする'), h('button', { type: 'button', onclick: () => { err.textContent = ''; view(true) } }, 'やめる'),
+      two ? h('span', { className: 'sub' }, '出版物に姓だけが載っているときは、名を空欄にします。') : null, err))
     inputs[0].focus()
   }
   view(); return box
 }
 function cells(c, r) {
-  if (!c.before && !c.ask && !c.read && !(c.edit && r)) return [['（空）'], [c.todo ? c.after : h('mark', {}, c.after)]]
-  if (c.todo && /^（[^）]*）$/.test(c.after)) return [c.dash ? marked(words(c.before), new Set(words(c.before).map((w, i) => (/^[—―─]+$/.test(w) && w.length !== 2 ? -1 : i)))) : [c.before || '（空）'], [c.after]]
-  const [a, b] = compare(c.before, c.after || '（空）')
+  const edits = r && c.edit ? [...c.edit] : []
+  const plain = (t) => h('span', { className: 'line' }, t)
+  let a; let b
+  if (!c.before && !c.ask && !c.read && !edits.length) return [['（空）'], [c.todo ? c.after : h('mark', {}, c.after)]]
+  if (c.todo && /^（[^）]*）$/.test(c.after)) {
+    a = c.dash ? marked(words(c.before), new Set(words(c.before).map((w, i) => (/^[—―─]+$/.test(w) && w.length !== 2 ? -1 : i)))) : [c.before || '（空）']
+    b = [plain(c.after)]
+  } else [a, b] = compare(c.before, c.after || '（空）')
   if (c.ask && r) {
     const wait = [...c.ask]
     b.forEach((l, i) => { const k = wait.findIndex((q) => l.textContent === q.text); if (k >= 0) b[i] = nameForm(wait.splice(k, 1)[0], r) })
   }
-  if (c.edit && r) {
-    const wait = [...c.edit]
-    b.forEach((l, i) => { if (l.classList.contains('same')) return; const k = wait.findIndex((q) => l.textContent === q.text); if (k >= 0) b[i] = editable(wait.splice(k, 1)[0], r, [...l.childNodes]) })
+  let fill = false
+  b.forEach((l, i) => {
+    const k = edits.findIndex((q) => l.textContent === q.text && (q.same || q.fill || !l.classList.contains('same')))
+    if (k < 0) return
+    const [q] = edits.splice(k, 1)
+    if (q.fill) fill = true
+    b[i] = q.fill ? blankInput(q, r) : editable(q, r, [...l.childNodes])
+  })
+  if (fill) {
+    const err = h('span', { className: 'error', role: 'alert' })
+    // 変換を確定するEnterでは送らない（Safariでは keyCode が229になる）
+    b = [h('div', { className: 'fills', onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.closest('.fill')) { e.preventDefault(); useTyped(r, err) } } }, b, h('button', { type: 'button', className: 'main', onclick: () => useTyped(r, err) }, '入力した内容を使う'), err)]
   }
   return [c.before ? a : ['（空）'], b]
 }
@@ -226,7 +258,7 @@ function itemCard(r) {
     h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text)))),
     r.rows.length ? diff(r.rows, r) : null,
     r.edited ? h('p', { className: 'sub edited' }, `${r.edited}項目を書き換えました。`, h('button', { type: 'button', onclick: (e) => settle(r, 'unedit', { key: r.key }, e.target.parentNode) }, '元の案に戻す')) : null,
-    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、名前や読みの確認か、（　）の部分の確認や入力が必要です。') : null)
+    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、確認や入力が必要です。わからない項目は、空欄のままで構いません。') : null)
 }
 
 function renderAuthors() {

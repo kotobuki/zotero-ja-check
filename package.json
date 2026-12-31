@@ -1,6 +1,6 @@
 {
   "name": "zotero-ja-check",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Zoteroの和文文献について、欠けている項目と古い書き方を点検し、確認した修正をZoteroに書き込むツール",
   "private": true,
   "type": "module",

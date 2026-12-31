@@ -428,5 +428,90 @@
     }
    ]
   }
+ },
+ {
+  "key": "DEMO0019",
+  "version": 1,
+  "data": {
+   "key": "DEMO0019",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2021",
+   "language": "ja",
+   "title": "架空の複製論",
+   "extra": "original-title: Das imaginäre Werk\nname-kana: Beispiel, Jonas",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "Beispiel",
+     "firstName": "Jonas"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "山田",
+     "firstName": "太郎"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0020",
+  "version": 1,
+  "data": {
+   "key": "DEMO0020",
+   "itemType": "book",
+   "publisher": "",
+   "date": "2021",
+   "language": "ja",
+   "title": "架空の星から",
+   "extra": "original-title: 가상의 별\nname-kana: ハン, ミナ",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "ハン",
+     "firstName": "ミナ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "ソ",
+     "firstName": "ユリ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "イム",
+     "firstName": "ハナ"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0021",
+  "version": 1,
+  "data": {
+   "key": "DEMO0021",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2021",
+   "language": "jpn",
+   "title": "架空の技術講義",
+   "extra": "name-kana: ベルナ || ルカ\nOriginal Author: Berna || Luca\nOriginal Title: Lezioni immaginarie\nOriginal Date: 2019",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "ベルッナ",
+     "firstName": "ルカ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "木村",
+     "firstName": "春子：監訳"
+    }
+   ]
+  }
  }
 ]
