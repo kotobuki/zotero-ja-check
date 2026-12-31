@@ -268,19 +268,13 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
     next.language = /^jpn/i.test(lang) ? 'jpn' : 'ja'
   }
 
-  // 姓を先に書くカナの人名は、名の前に「・」を付ける。同じ姓の別人も引用すると、引用エンジンが姓と名をつなげて出すため
+  // 名の先頭の「・」は付けない。付いていた人は姓を先に書く人名なので、name-full の案はその順で作る
+  const headed = new Set(people.filter(dotted))
   if (allKana && !roman) {
-    const typedFull = edits['extra:name-full:0']?.value
-    const fullNames = `、${typedFull || extra.get('name-full') || shared.session?.[shareKey('name-full', people)] || shared.library?.[shareKey('name-full', people)] || ''}`
-    const dot = people.filter((c) => {
-      const g = bare(c.firstName)
-      if (!g || dotted(c) || kept(c)) return false
-      return fullNames.includes(`、${c.lastName}・${g}`) || shared.dots?.has(nameKey(c))
-    })
+    const dot = people.filter((c) => dotted(c) && !kept(c))
     if (dot.length) {
-      if (typedFull) applied.add('extra:name-full:0')
-      add('dot', 'check', 'auto', `姓を先に書く人名なので、名の前に「・」を付けます（${dot.map((c) => `${c.lastName}・${bare(c.firstName)}`).join('、')}）。同じ姓の別の著者も引用したときに、氏名がつながって出るのを防ぎます。同じ${who}の文献は、すべてそろえてください`)
-      dot.forEach((c) => { c.firstName = `・${bare(c.firstName)}` })
+      add('dot', 'output', 'auto', `名の先頭の「・」を外します（${dot.map((c) => `${c.lastName}・${bare(c.firstName)}`).join('、')}）。「・」がある文献とない文献が混ざると、同じ${who}が別人とみなされるためです`)
+      dot.forEach((c) => { c.firstName = bare(c.firstName) })
     }
   }
 
@@ -404,9 +398,9 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
     const full = (order) => { const all = people.map((c) => order(bare(c.firstName), c.lastName, c).filter(Boolean).join(roman ? ' ' : '・')); return all.length >= 3 ? `${all[0]}ほか` : all.join('、') }
     const both = [full((g, f) => [g, f]), full((g, f) => [f, g])]
     if (both[0] !== both[1] && !roman) swaps['extra:name-full:0'] = both
-    const base = full((g, f, c) => (dotted(c) ? [f, g] : [g, f])) // 「・」のある人は、姓を先にする
+    const base = full((g, f, c) => (headed.has(c) ? [f, g] : [g, f])) // 「・」のあった人は、姓を先にする
     const same = borrow('name-full')
-    add('name-full', 'output', 'auto', `注方式で使う name-full: がありません。${same ? reason('name-full') : both[0] === both[1] || roman || people.some(dotted) ? '著者名から作ります' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
+    add('name-full', 'output', 'auto', `注方式で使う name-full: がありません。${same ? reason('name-full') : both[0] === both[1] || roman || headed.size ? '著者名から作ります' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
     extra.set('name-full', same || base)
   }
   if (styles.apa && allKana && !extra.has('name-apa')) {
@@ -575,13 +569,12 @@ export function checkAll(items, options = {}) {
     for (const n of SHARED) { if (n === 'original-author' && (all.length > 1 || e.all(n).length > 1)) continue; const v = e.get(n); if (v && (n === 'name-full' || v.includes('||'))) (found[shareKey(n, all)] ??= new Set()).add(v) }
   }
   const library = Object.fromEntries(Object.entries(found).filter(([, v]) => v.size === 1).map(([k, v]) => [k, [...v][0]]))
-  const dots = new Set(targets.flatMap((d) => mainCreators(d)).filter((c) => !c.name && isKanaName(c.lastName) && dotted(c)).map(nameKey))
   const singles = new Set(items.flatMap((d) => (d.creators || []).map((c) => c.name)).filter((n) => n && isKanaName(n)))
   // その文献自身の書き換えは除く。自分の案の元になると、書き換えと元の案を区別できなくなる
   const sharedFor = (key) => {
     const session = {}; const kana = new Set(singles)
     for (const [k, mine] of Object.entries(options.edits || {})) if (k !== key) for (const [id, e] of Object.entries(mine)) { if (e.share && e.value) session[e.share] = e.value; if (/^creators:/.test(id) && typeof e.value === 'string') kana.add(e.value) }
-    return { session, library, dots, kana: (v) => kana.has(v) }
+    return { session, library, kana: (v) => kana.has(v) }
   }
   const authors = {}
   const results = targets.map((d) => {

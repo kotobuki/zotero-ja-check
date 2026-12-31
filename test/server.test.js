@@ -293,14 +293,13 @@ test('ローマ字の著者名を、出版物どおりに使う', async (t) => {
   await o.write(); assert.deepEqual(o.codes(), [])
   assert.deepEqual(o.r.authors, [])
 })
-test('「・」で始まる名は同じ人とみなし、姓を先に書く人名にそろえる', async (t) => {
+test('名の先頭の「・」を外し、姓を先に書く順は name-full に残す', async (t) => {
   const kim = (firstName, more = {}) => ({ creators: [who('author', 'ハン', firstName)], extra: 'name-kana: ハン || ミナ\nname-full: ハン・ミナ\nname-apa: ハン || M.\nname-latin: Han || Mina', ...more })
-  const o = await desk(t, kim('・ミナ'), kim('ミナ', { title: '架空の空' }), { creators: [who('author', 'ベルナ', 'ルカ')], extra: 'name-kana: ベルナ || ルカ\nname-full: ルカ・ベルナ\nname-apa: ベルナ || L.\nname-latin: Berna || Luca' })
-  assert.deepEqual([o.codes(), o.codes(1), o.codes(2)], [[], ['dot'], []]); assert.equal(o.after('creators', 1), '著者：ハン／・ミナ')
-  const n = await desk(t, { creators: [who('author', 'ハン', 'ミナ')], extra: 'name-kana: ハン || ミナ' })
-  assert.equal(n.after('creators'), undefined); await n.press('姓を先にする', 'ミナ・ハン')
-  assert.equal(n.after('creators'), '著者：ハン／・ミナ'); assert.match(n.after('extra'), /name-full: ハン・ミナ/)
-  await n.press('名を先にする', 'ハン・ミナ'); assert.equal(n.after('creators'), undefined); assert.match(n.after('extra'), /name-full: ミナ・ハン/)
+  const o = await desk(t, kim('・ミナ'), kim('ミナ', { title: '架空の空' }), kim('・ミナ', { title: '架空の星', extra: 'name-kana: ハン || ミナ' }))
+  assert.deepEqual([o.codes(), o.codes(1)], [['dot'], []]); assert.equal(o.after('creators'), '著者：ハン／ミナ')
+  const n = await desk(t, { creators: [who('author', 'ハン', '・ミナ')], extra: 'name-kana: ハン || ミナ' })
+  assert.match(n.after('extra'), /name-full: ハン・ミナ/); assert.equal(n.after('creators'), '著者：ハン／ミナ')
+  await n.press('元に戻す', 'ハン'); assert.equal(n.after('creators'), undefined); assert.match(n.after('extra'), /name-full: ハン・ミナ/); assert.ok(!n.codes().includes('dot'))
 })
 test('監修者を専用の項目に移し、1回で戻せる', async (t) => {
   const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎'), who('translator', '木村', '次郎：監修')], extra: 'name-kana: アルバ || マリア' })
