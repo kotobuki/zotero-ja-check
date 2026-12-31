@@ -36,6 +36,9 @@ test('画面の接続口：合言葉を確かめ、読みを保存する', async
   assert.equal((await (await post('check', {})).json()).authors[0].key, '青木|花子')
   assert.equal((await post('confirm', { key: '青木|花子', family: '青木', given: 'はなこ' })).status, 500)
   assert.equal((await post('confirm', { key: '青木|花子', family: 'あおき||', given: 'はなこ' })).status, 500)
+  // 1人でも誤りがあれば、どの読みも保存しない
+  assert.equal((await post('confirm', { list: [{ key: '青木|花子', family: 'あおき', given: 'はなこ' }, { key: '佐藤|次郎', family: '', given: 'じろう' }] })).status, 500)
+  assert.equal((await (await post('check', {})).json()).confirmed.length, 0)
   assert.equal((await (await post('latin', { family: 'あおき', given: 'はなこ' })).json()).latin, 'Aoki || Hanako')
   const r = await (await post('confirm', { key: '青木|花子', family: 'アオキ', given: 'はなこ' })).json()
   assert.ok(!r.authors.some((a) => a.key === '青木|花子'))
@@ -153,4 +156,17 @@ test('名前の確定を保存し、取り消せる', async (t) => {
   assert.deepEqual(z.items.get('DEMO0017').creators, [{ creatorType: 'author', lastName: '高橋', firstName: '三郎' }])
   assert.deepEqual(JSON.parse(await readFile(path.join(z.dir, 'r-names.json'))), { 高橋三郎: { family: '高橋', given: '三郎' } })
   assert.deepEqual((await z.call('unname', { name: '高橋三郎' })).names, [])
+})
+test('足りない読みを全員分まとめて確定し、書き込む', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'zjc-'))
+  const item = { data: { key: 'K1', version: 1, itemType: 'book', title: '架空の三人', date: '2020', publisher: '架空書店', language: 'ja', extra: 'name-kana: あおき, はなこ', creators: [['青木', '花子'], ['佐藤', '次郎'], ['鈴木', '一郎']].map(([lastName, firstName]) => ({ creatorType: 'editor', lastName, firstName })) } }
+  const { server, token, url } = await startServer({ zotero: createDemo([item]), readingsFile: path.join(dir, 'r.json'), historyDir: path.join(dir, 'h') })
+  t.after(() => server.close())
+  const post = async (name, body = {}) => (await fetch(`${url.split('/#')[0]}/api/${name}`, { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify(body) })).json()
+  const read = (await post('check')).results[0].rows.find((x) => x.field === 'extra').read
+  assert.deepEqual(read, ['佐藤|次郎', '鈴木|一郎'])
+  const r = await post('confirm', { list: [{ key: read[0], family: 'さとう', given: 'じろう' }, { key: read[1], family: 'すずき', given: 'いちろう' }] })
+  const { changes } = r.results[0]
+  assert.equal(changes[0].after, 'name-kana: あおき || はなこ、さとう || じろう、すずき || いちろう')
+  assert.equal((await post('write', { selected: [{ key: 'K1', changes }] })).done[0].status, 'written')
 })

@@ -195,7 +195,7 @@ export function check(d, { styles = {}, readings = {}, names = {} } = {}) {
     } else if (inKana && inKana.length < people.length) {
       const text = `name-kana: に${inKana.length}人分の読みしかありません（著者は${people.length}人）。先頭の著者から順に入っているとみなし、`
       if (fill(people.map((c, i) => inKana[i] || known(c)))) add('kana-short', 'output', 'auto', `${text}残りを補います`)
-      else add('kana-short', 'output', 'choose', `${text}残りの読みを補ってください：${missing()}`)
+      else add('kana-short', 'output', 'choose', `${text}残りの読みを確かめてください：${missing()}`)
     } else if (inKana?.length === people.length) {
       resolved = inKana
       if (resolved.map((r) => join(r.family, r.given)).join('、') !== now) {
@@ -316,6 +316,8 @@ export function check(d, { styles = {}, readings = {}, names = {} } = {}) {
     const NAME = { 'original-author': 'Original Author', 'original-title': 'Original Title', 'original-date': 'Original Date' }
     for (const [k, v] of Object.entries(todo)) draft.set(k, v, NAME[k] || k)
     put('extra', d.extra || '', look.extra ? `${draft}\n${look.extra}` : draft.toString())
+    // 読みを確かめる著者。画面では name-kana の行の下に入力欄を出す
+    if (need.length) rows.find((c) => c.field === 'extra').read = [...new Set(need)]
   }
   return { issues, changes, rows, next, need, candidates }
 }

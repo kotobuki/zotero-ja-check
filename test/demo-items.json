@@ -398,5 +398,35 @@
     }
    ]
   }
+ },
+ {
+  "key": "DEMO0018",
+  "version": 1,
+  "data": {
+   "key": "DEMO0018",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "ja",
+   "extra": "name-kana: きむら, はるこ",
+   "title": "架空の共同研究――三つの視点",
+   "creators": [
+    {
+     "creatorType": "editor",
+     "lastName": "木村",
+     "firstName": "春子"
+    },
+    {
+     "creatorType": "editor",
+     "lastName": "中村",
+     "firstName": "尚志"
+    },
+    {
+     "creatorType": "editor",
+     "lastName": "小林",
+     "firstName": "信"
+    }
+   ]
+  }
  }
 ]

@@ -123,6 +123,8 @@ test('読みが足りないときは途中までの案を示し、書き換え�
   const d = book({ ...two, extra: 'name-kana: あおき はなこ' })
   const r = check(d)
   assert.equal(only(r, 'kana-short').fix, 'choose')
+  assert.ok(r.rows.find((x) => x.field === 'extra').read.length)
+  assert.ok(!r.changes.some((x) => /の読み）/.test(x.after)))
   assert.deepEqual(r.need, ['佐藤|次郎'])
   assert.equal(r.next.extra, d.extra)
   assert.deepEqual(r.changes, [])

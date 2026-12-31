@@ -60,12 +60,14 @@ function review() {
   const list = picks()
   const mine = new Set(list.flatMap(authorsOf))
   const left = data.results.filter((r) => r.changes.length && !selected.has(r.key) && authorsOf(r).some((a) => mine.has(a)))
+  const wait = list.filter((r) => r.rows.some((c) => c.read || c.ask))
   const ok = h('button', { className: 'main' }, `${list.length}件を書き込む`)
   const no = h('button', { onclick: () => $('confirm').close() }, 'やめる')
   const box = h('div')
   ok.onclick = () => act('write', { selected: list.map((r) => ({ key: r.key, changes: r.changes })) }, box, [ok, no])
   $('confirm').replaceChildren(h('h2', { id: 'confirm-title' }, `${list.length}件をZoteroに書き込みます`),
     h('p', { className: 'sub' }, '（　）で示した未入力の部分は書き込みません。書き込んだ後は「書き込みの履歴」から元に戻せます。'),
+    wait.length ? h('p', { className: 'error' }, `読みか名前の確定が残っている文献が${wait.length}件あり、その部分は書き込まれません。先に「文献」の欄で確定すると、一度に書き込めます：${wait.slice(0, 3).map((r) => r.title).join('／')}${wait.length > 3 ? ' ほか' : ''}`) : '',
     left.length ? h('p', { className: 'error' }, `同じ著者の文献が、ほかに${left.length}件残っています。新旧の書き方が混ざると、本文中の引用に氏名全体が出ることがあります：${left.slice(0, 3).map((r) => r.title).join('／')}${left.length > 3 ? ' ほか' : ''}`) : '',
     h('div', { className: 'scroll' }, list.map((r) => h('section', {}, h('h3', {}, r.title || '（題名なし）'), diff(r.changes)))),
     box, h('div', { className: 'actions' }, no, ok))
@@ -107,28 +109,53 @@ function compare(before, after) {
   const rest = (lines, texts) => lines.map((l, i) => l || h('span', { className: 'line' }, texts[i] ? h('mark', {}, texts[i]) : ''))
   return [rest(left, a), rest(right, b)]
 }
+// 文献の欄の中での確定。この文献は利用者がいま確かめたので、選択とスクロールの位置を保つ
+async function settle(r, name, body, err) {
+  const mine = selected.has(r.key); const y = scrollY
+  try {
+    data = await call(name, body)
+    const now = data.results.find((x) => x.key === r.key)
+    if (mine && now?.changes.length) selected.set(r.key, print(now))
+    render(); scrollTo({ top: y })
+  } catch (e) { err.textContent = e.message }
+}
 // 1つの欄に入った名前を、その場で確定する。候補が正しければ「OK」だけでよい
 function nameForm(q, r) {
   const f = h('input', { value: q.family, lang: 'ja', 'aria-label': `「${q.name}」の姓` }); const g = h('input', { value: q.given, lang: 'ja', 'aria-label': `「${q.name}」の名` })
   const err = h('span', { className: 'error', role: 'alert' })
-  const send = async (body) => {
-    const mine = selected.has(r.key); const y = scrollY
-    try {
-      data = await call('name', { name: q.name, ...body })
-      // この文献は利用者がいま確かめたので、選択を保つ
-      const now = data.results.find((x) => x.key === r.key)
-      if (mine && now?.changes.length) selected.set(r.key, print(now))
-      render(); scrollTo({ top: y })
-    } catch (e) { err.textContent = e.message }
-  }
+  const send = (body) => settle(r, 'name', { name: q.name, ...body }, err)
   const ok = h('button', { type: 'submit', className: q.group ? '' : 'main' }, 'OK')
   const keep = h('button', { type: 'button', className: q.group ? 'main' : '', onclick: () => send({ single: true }) }, '1つの欄のまま')
   return h('form', { className: 'ask', onsubmit: (e) => { e.preventDefault(); send({ family: f.value, given: g.value }) } },
     h('span', { className: 'sub' }, `「${q.name}」を確かめる`), h('label', {}, '姓', f), h('label', {}, '名', g), ok, keep, err)
 }
+// 読みの下書き。「文献」と「著者の読み」で共用する
+const draftOf = (a) => (drafts[a.key] ??= { family: a.family[0] || '', given: a.given[0] || '', latin: '' })
+function readingField(a, k, label, changed = () => {}) {
+  const d = draftOf(a)
+  const mark = () => [...chips.children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === d[k]))
+  const input = h('input', { value: d[k], lang: 'ja', oninput: (e) => { d[k] = e.target.value; mark(); changed() } })
+  const chips = h('div', { className: 'chips' }, a[k].map((v) => h('button', { type: 'button', onclick: () => { d[k] = v; input.value = v; mark(); changed() } }, v)))
+  mark()
+  return h('div', {}, h('label', {}, label, h('br'), input), chips)
+}
+// 足りない読みを、修正案の下で確定する。この文献の全員分をまとめて確定する
+function readingForm(keys, r) {
+  const people = keys.map((k) => data.authors.find((a) => a.key === k)).filter(Boolean)
+  const err = h('span', { className: 'error', role: 'alert' })
+  const list = () => people.map((a) => { const d = draftOf(a); return { key: a.key, family: d.family, given: d.given, latin: $('apa').checked && d.edited ? d.latin : '' } })
+  return h('form', { className: 'ask read', onsubmit: (e) => { e.preventDefault(); settle(r, 'confirm', { list: list() }, err) } },
+    h('span', { className: 'sub' }, data.dictionary ? '読みを確かめ、違えば候補から選ぶか、書き換えてください' : '読みをひらがなで入力してください'),
+    people.map((a) => {
+      const [f, g] = a.key.split('|')
+      return h('div', { className: 'names', role: 'group', 'aria-label': `${person(a.key)}の読み` }, readingField(a, 'family', `姓「${f}」`), g ? readingField(a, 'given', `名「${g}」`) : null,
+        a.used.length ? h('span', { className: 'sub' }, `ほかの文献で使っている読み：${a.used.join('／')}`) : null)
+    }),
+    h('button', { type: 'submit', className: 'main' }, people.length > 1 ? `この読みで確定（${people.length}人）` : 'この読みで確定'), err)
+}
 const ROLE = { author: '著者', editor: '編者', translator: '訳者', contributor: '寄稿者' }
 function cells(c, r) {
-  if (!c.before && !c.ask) return [['（空）'], [c.todo ? c.after : h('mark', {}, c.after)]]
+  if (!c.before && !c.ask && !c.read) return [['（空）'], [c.todo ? c.after : h('mark', {}, c.after)]]
   if (c.todo && /^（[^）]*）$/.test(c.after)) return [c.dash ? marked(words(c.before), new Set(words(c.before).map((w, i) => (/^[—―─]+$/.test(w) && w.length !== 2 ? -1 : i)))) : [c.before || '（空）'], [c.after]]
   const [a, b] = compare(c.before, c.after || '（空）')
   if (c.ask && r) {
@@ -138,7 +165,7 @@ function cells(c, r) {
   return [a, b]
 }
 const diff = (rows, r) => h('div', { className: 'diff' }, ['', '今の内容', '修正案'].map((t) => h('span', { className: 'h hh' }, t)),
-  rows.flatMap((c) => { const [a, b] = cells(c, r); return [h('span', { className: 'h' }, c.label), h('div', { className: 'pre before' }, a), h('div', { className: c.todo ? 'pre after todo' : 'pre after' }, b)] }))
+  rows.flatMap((c) => { const [a, b] = cells(c, r); return [h('span', { className: 'h' }, c.label), h('div', { className: 'pre before' }, a), h('div', { className: c.todo ? 'pre after todo' : 'pre after' }, b), c.read && r ? readingForm(c.read, r) : null] }))
 const link = (key) => h('a', { href: `zotero://select/library/items/${encodeURIComponent(key)}` }, 'Zoteroで開く')
 const names = (cs) => cs.map((c) => c.name || (/^[A-Za-zÀ-ɏ]/.test(c.lastName) ? `${c.lastName} ${c.firstName}` : `${c.lastName}${c.firstName}`)).join('、')
 
@@ -172,7 +199,7 @@ function itemCard(r) {
   return h('article', {}, box, h('h2', {}, r.title || '（題名なし）'), h('p', { className: 'sub' }, [names(r.creators), r.date].filter(Boolean).join('　'), '　', link(r.key)),
     h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text)))),
     r.rows.length ? diff(r.rows, r) : null,
-    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、名前の確認か、（　）の部分の確認や入力が必要です。') : null)
+    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、名前や読みの確認か、（　）の部分の確認や入力が必要です。') : null)
 }
 
 function renderAuthors() {
@@ -182,7 +209,7 @@ function renderAuthors() {
   $('authors').replaceChildren(intro, ...data.authors.map(authorCard), ...[done, fixed].filter(Boolean))
 }
 function authorCard(a) {
-  const d = (drafts[a.key] ??= { family: a.family[0] || '', given: a.given[0] || '', latin: '' })
+  const d = draftOf(a)
   const [f, g] = a.key.split('|')
   const err = h('p', { className: 'error', role: 'alert' })
   const latin = h('input', { value: d.latin, oninput: (e) => { d.latin = e.target.value; d.edited = true } })
@@ -190,18 +217,11 @@ function authorCard(a) {
     if (!$('apa').checked || d.edited) return
     try { d.latin = (await call('latin', d)).latin; latin.value = d.latin } catch { /* 確定のときに分かる */ }
   }
-  const part = (k, label) => {
-    const input = h('input', { value: d[k], lang: 'ja', oninput: (e) => { d[k] = e.target.value; mark(); suggest() } })
-    const chips = h('div', { className: 'chips' }, a[k].map((v) => h('button', { type: 'button', onclick: () => { d[k] = v; input.value = v; mark(); suggest() } }, v)))
-    const mark = () => [...chips.children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === d[k]))
-    mark()
-    return h('div', {}, h('label', {}, label, h('br'), input), chips)
-  }
   suggest()
   const titles = data.results.filter((r) => a.items.includes(r.key)).map((r) => r.title)
   return h('article', {}, h('h2', {}, person(a.key)), h('p', { className: 'sub' }, `${titles.length}件：${titles.slice(0, 3).join('／')}${titles.length > 3 ? ' ほか' : ''}`),
     a.used.length ? h('p', { className: 'sub' }, `ほかの文献で使っている読み：${a.used.join('／')}`) : null,
-    h('div', { className: 'names' }, part('family', `姓「${f}」の読み`), g ? part('given', `名「${g}」の読み`) : null, $('apa').checked ? h('div', {}, h('label', {}, 'ローマ字（APA用）', h('br'), latin)) : null),
+    h('div', { className: 'names' }, readingField(a, 'family', `姓「${f}」の読み`, suggest), g ? readingField(a, 'given', `名「${g}」の読み`, suggest) : null, $('apa').checked ? h('div', {}, h('label', {}, 'ローマ字（APA用）', h('br'), latin)) : null),
     h('button', { className: 'main', onclick: async () => { try { data = await call('confirm', { key: a.key, family: d.family, given: d.given, latin: $('apa').checked ? d.latin : '' }); render() } catch (e) { err.textContent = e.message } } }, 'この読みで確定'), err)
 }
 

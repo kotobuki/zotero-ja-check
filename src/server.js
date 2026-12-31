@@ -99,12 +99,17 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
     }),
     check: async (b) => { if (!items || b.reload) items = await load(); return report(b.styles || {}) },
     latin: async (b) => ({ latin: [b.family, b.given].map((s) => toLatin(s || '')).filter(Boolean).join(' || ') }),
+    // list: [{ key, family, given, latin }]　1人でも誤りがあれば、どの読みも保存しない
     confirm: async (b) => {
-      const [f, g] = String(b.key).split('|')
-      if (!f || g === undefined) throw new Error('著者を特定できません')
-      if (!isReading(b.family) || (g && !isReading(b.given)) || /\|/.test(`${b.family}${b.given}`)) throw new Error('読みは、ひらがなで入力してください')
       const clean = (s) => toHiragana(s || '').replace(/[\s　]/g, '')
-      readings = { ...readings, [b.key]: { family: clean(b.family), given: clean(b.given), ...(b.latin ? { latin: String(b.latin).trim() } : {}) } }
+      const added = {}
+      for (const x of b.list || [b]) {
+        const [f, g] = String(x.key).split('|')
+        if (!f || g === undefined) throw new Error('著者を特定できません')
+        if (!isReading(x.family) || (g && !isReading(x.given)) || /[|、，,;；・]/.test(`${x.family}${x.given || ''}`)) throw new Error(`${f}${g}の読みは、姓と名をそれぞれひらがなで入力してください`)
+        added[x.key] = { family: clean(x.family), given: clean(x.given), ...(x.latin ? { latin: String(x.latin).trim() } : {}) }
+      }
+      readings = { ...readings, ...added }
       await save(); return report(b.styles || {})
     },
     // 1つの欄に入った名前の確定。同じ名前のすべての文献に使う
