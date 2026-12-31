@@ -157,3 +157,7 @@ Zoteroなしで試すには、`npm install` の後に `npm run demo` を実行�
 - [Lindera](https://github.com/lindera/lindera) 5.3.0（MIT）
 - UniDic 2.1.2（The UniDic Consortium。BSDライセンスの条件で配布。ダウンロードした辞書に著作権表示が付属）
 - [fflate](https://github.com/101arrowz/fflate) 0.8.4（MIT）
+
+## ライセンス
+
+[MIT License](LICENSE)で公開しています。上のソフトウェアと辞書には、それぞれのライセンスが適用されます。

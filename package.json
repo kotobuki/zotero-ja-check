@@ -3,6 +3,7 @@
   "version": "0.4.8",
   "description": "Zoteroの和文文献について、欠けている項目と古い書き方を点検し、確認した修正をZoteroに書き込むツール",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "bin": { "zotero-ja-check": "src/cli.js" },
   "scripts": {
