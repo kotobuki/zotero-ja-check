@@ -1,8 +1,8 @@
-# 和文文献の点検ツール（zotero-ja-check）v0.4.7
+# 和文文献の点検ツール（zotero-ja-check）v0.4.8
 
-Zoteroに登録した和文文献について、足りない項目と古い書き方を見つけ、確認した修正案をZoteroに書き込むツールです。基準は、引用スタイル集 [csl-ja-mixed](https://github.com/kotobuki/csl-ja-mixed) v0.2.0の「入力のルール」です。
+Zoteroに登録した和文文献について、足りない項目と古い書き方を見つけ、確認した修正案をZoteroに書き込むツールです。基準は、引用スタイル集 [csl-ja-mixed](https://github.com/kotobuki/csl-ja-mixed) v0.3.0の「入力のルール」です。
 
-**先に、引用スタイルをv0.2.0以降に更新してください。** 修正案では姓と名を `||` で区切ります。v0.1系のスタイルでは、`||` がそのまま出力されます。監修者を `supervisor:` に移す修正案は、v0.3.0に更新してから書き込んでください。v0.2.0では監修者が出力されなくなります。
+**先に、引用スタイルを[v0.3.0以降](https://github.com/kotobuki/csl-ja-mixed/releases/latest)に更新してください。** v0.2.0では、`supervisor:` に移した監修者が出力されません。v0.1系では、姓と名の区切りの `||` がそのまま出力されます。
 
 **Zoteroのデータを変えるのは、文献を選び、内容を確かめて「書き込む」を押したときだけです。** 書き込む前の内容は控えておき、元に戻せます。それでも、初めて使う前には[Zoteroのデータのバックアップ](https://www.zotero.org/support/zotero_data)を取ってください。
 
@@ -36,7 +36,7 @@ Zoteroに登録した和文文献について、足りない項目と古い書�
 ## 使い方
 
 1. Zoteroを起動し、設定の「詳細（Advanced）」で「Allow other applications on this computer to communicate with Zotero」にあたる項目を有効にします。
-2. ターミナルでこのフォルダーに移動し、次を実行します。`npm install` は初回だけです。
+2. [リリースのページ](https://github.com/kotobuki/zotero-ja-check/releases/latest)から `zotero-ja-check-` で始まるZIPをダウンロードして展開します。ターミナルでそのフォルダーに移動し、次を実行します。`npm install` は初回だけです。
 
    ```sh
    npm install
@@ -148,7 +148,8 @@ Zoteroなしで試すには、`npm install` の後に `npm run demo` を実行�
 - Linux版のZotero 10.0.11での、架空の文献の書き込みと取り消し。送った内容のとおりに保存され、ほかの欄は変わらず、取り消すと元に戻ることを確かめました
 - macOS 27.3.1、Node.js 24.2.0での、v0.1.0のインストールと起動
 - macOSでの、v0.4.1による `name-latin:` の書き込みと、v0.4.2による読みの確定
-- **未確認：** v0.4.7のmacOSでの動作、macOSでの取り消し、同期を有効にしたZoteroでの書き込み
+- 実際のライブラリでの、v0.4.7による監修者のある訳書2冊の修正。Googleドキュメントで引用し、注と文献目録に監修者が正しく出ることを確かめました（csl-ja-mixed 0.3.0の注・文献目録方式）。v0.4.8は説明とリリースの仕組みだけの変更で、動作は同じです
+- **未確認：** macOSでの取り消し、同期を有効にしたZoteroでの書き込み
 
 ## 使用しているソフトウェア
 
