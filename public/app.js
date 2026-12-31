@@ -159,8 +159,10 @@ const typingOf = (q, r) => (typing[`${r.key} ${q.id}`] ??= 'family' in q ? { fam
 function blankInput(q, r) {
   const t = typingOf(q, r)
   const mk = (k, label, wide) => h('input', { value: t[k], className: wide ? 'wide' : '', placeholder: q.hint || '', 'aria-label': `${q.lead} ${label}`, oninput: (e) => { t[k] = e.target.value } })
-  return h('span', { className: 'line fill' }, q.lead ? h('span', { className: 'sub' }, q.lead) : null,
-    'family' in q ? [h('label', {}, '姓', mk('family', '姓')), h('label', {}, '名', mk('given', '名'))] : mk('value', q.hint, true))
+  const err = h('span', { className: 'error', role: 'alert' })
+  const acts = (q.acts || []).map((a) => h('button', { type: 'button', onclick: () => settle(r, 'edit', { key: r.key, id: a.id, text: q.text, act: a.label }, err) }, a.label))
+  return h('span', { className: 'family' in q ? 'line fill person' : 'line fill' }, q.lead ? h('span', { className: 'sub' }, q.lead) : null,
+    'family' in q ? [h('label', {}, '姓', mk('family', '姓')), h('label', {}, '名', mk('given', '名'))] : mk('value', q.hint, true), acts, err)
 }
 // この文献の入力欄のうち、入力したものをまとめて使う
 function useTyped(r, err) {
@@ -243,7 +245,8 @@ function renderItems(found) {
   const draw = () => {
     const shown = found.filter((r) => (filter === 'all' || r.issues.some((i) => i.fix === filter)) && `${r.title}${names(r.creators)}`.includes(query))
     shownItems = shown
-    list.replaceChildren(h('p', { className: 'sub' }, `${shown.length}件を表示`), ...shown.map(itemCard))
+    const seen = data.checked.length ? h('details', {}, h('summary', {}, `確認済みにした指摘（${data.checked.length}件）`), h('ul', {}, data.checked.map((c) => h('li', {}, h('span', {}, `${c.title}：${c.text}　`, h('button', { onclick: () => load('unack', { key: c.key, text: c.text }) }, '取り消す')))))) : null
+    list.replaceChildren(h('p', { className: 'sub' }, `${shown.length}件を表示`), ...shown.map(itemCard), ...(seen ? [seen] : []))
   }
   const sel = h('select', { onchange: (e) => { filter = e.target.value; draw() } }, [['all', 'すべての指摘'], ...Object.entries(FIX)].map(([value, t]) => h('option', { value, selected: value === filter }, t)))
   const box = h('input', { type: 'search', placeholder: '題名・著者で絞り込む', value: query, 'aria-label': '題名・著者で絞り込む', oninput: (e) => { query = e.target.value; draw() } })
@@ -252,12 +255,18 @@ function renderItems(found) {
 }
 // 文献の種類、人、年。書籍の章や記事では、載っている本や雑誌も示す
 const about = (r, more) => h('p', { className: 'sub' }, h('span', { className: 'kind' }, r.type), [r.people, r.date].filter(Boolean).join('　'), r.within ? h('span', {}, `　掲載：${r.within}`) : null, more ? ['　', more] : null)
+// 直す必要のない指摘を、一覧から外す。書き込む案が残っている指摘には出さない
+function ackButton(r, i) {
+  if (i.fix !== 'manual' && r.changes.length) return null
+  const err = h('span', { className: 'error', role: 'alert' })
+  return [' ', h('button', { type: 'button', className: 'edit', onclick: () => settle(r, 'ack', { key: r.key, text: i.text }, err) }, '確認済みにする'), err]
+}
 function itemCard(r) {
   const box = r.changes.length && data.writable ? h('label', { className: 'pick' }, h('input', { type: 'checkbox', checked: selected.has(r.key), onchange: (e) => { e.target.checked ? selected.set(r.key, print(r)) : selected.delete(r.key); renderPick() } }), 'この修正案を書き込む') : null
   return h('article', {}, box, h('h2', {}, r.title || '（題名なし）'), about(r, link(r.key)),
-    h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text)))),
+    h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text, ackButton(r, i))))),
     r.rows.length ? diff(r.rows, r) : null,
-    r.edited ? h('p', { className: 'sub edited' }, `${r.edited}項目を書き換えました。`, h('button', { type: 'button', onclick: (e) => settle(r, 'unedit', { key: r.key }, e.target.parentNode) }, '元の案に戻す')) : null,
+    r.edited ? h('p', { className: 'sub edited' }, r.changes.length ? `${r.edited}項目を書き換えました。` : '今の内容のままにするため、書き込む内容はありません。', h('button', { type: 'button', onclick: (e) => settle(r, 'unedit', { key: r.key }, e.target.parentNode) }, '元の案に戻す')) : null,
     r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、確認や入力が必要です。わからない項目は、空欄のままで構いません。') : null)
 }
 

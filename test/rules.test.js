@@ -152,11 +152,11 @@ test('ローマ字の著者名をカナに直し、つづりを原著者名に�
   const d = { creators: [c('Rossi', 'Anna'), c('鈴木', '一郎：監修', 'translator'), c('山田', '太郎', 'translator')], extra: 'original-title: Teoria 1\nname-kana: ロッシ, アンナ' }
   const r = check(book(d), { styles: { apa: true } })
   assert.deepEqual([r.next.creators[0].lastName, r.next.creators[0].firstName, r.next.language], ['ロッシ', 'アンナ', 'jpn'])
-  assert.equal(r.next.creators[1].firstName, '一郎：監修')
-  assert.equal(r.next.extra, 'original-title: Teoria 1\nname-kana: ロッシ || アンナ\nOriginal Author: Rossi || Anna\nname-apa: ロッシ || A.')
+  assert.equal(r.next.creators[1].firstName, '太郎'); assert.match(r.next.extra, /translation-supervisor: 鈴木一郎/)
+  assert.equal(r.next.extra, 'original-title: Teoria 1\nname-kana: ロッシ || アンナ\ntranslation-supervisor: 鈴木一郎\nOriginal Author: Rossi || Anna\nname-apa: ロッシ || A.')
   only(r, 'supervisor')
-  assert.ok(!codes(check(book(d))).includes('supervisor'))
-  assert.match(check(book({ ...d, extra: `${d.extra}\nOriginal Author: Rossi || Anna Maria` })).next.extra, /Rossi \|\| Anna Maria$/)
+  assert.ok(codes(check(book(d))).includes('supervisor'))
+  assert.match(check(book({ ...d, extra: `${d.extra}\nOriginal Author: Rossi || Anna Maria` })).next.extra, /Rossi \|\| Anna Maria$/m)
   assert.equal(check(book({ creators: [c('Aoki', 'Hanako')], extra: 'name-kana: あおき || はなこ' })).next.creators[0].lastName, 'Aoki')
 })
 test('和文の題名のダッシュをそろえる', () => {
@@ -210,7 +210,7 @@ test('編者だけの本では「編者」と示し、同じ著者の登録済�
   const r = check({ ...base, creators: [ed('青木', '花子'), ed('佐藤', '次郎')], extra: 'name-kana: あおき || はなこ' })
   assert.match(r.issues.find((i) => i.code === 'kana-short').text, /編者は2人/)
   const kana = { ...base, language: 'jpn', creators: [ed('ナジ', 'ペーテル', 'author')], extra: 'name-kana: ナジ || ペーテル' }
-  const all = (...full) => checkAll([{ ...kana, key: 'A' }, ...full.map((f, i) => ({ ...kana, key: `B${i}`, extra: `${kana.extra}\nname-full: ${f}` }))], { styles: { notes: true } }).results[0].changes[0].after
+  const all = (...full) => checkAll([{ ...kana, key: 'A' }, ...full.map((f, i) => ({ ...kana, key: `B${i}`, extra: `${kana.extra}\nname-full: ${f}` }))], { styles: { notes: true } }).results[0].changes.find((c) => c.field === 'extra').after
   assert.match(all('ナジ・ペーテル'), /name-full: ナジ・ペーテル/)
   assert.match(all('ナジ・ペーテル', 'ナジ'), /name-full: ペーテル・ナジ/)
   const w = { ...base, title: 'An Imaginary Book', creators: [ed('Berna', 'Luca', 'author')] }

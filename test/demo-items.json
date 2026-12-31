@@ -513,5 +513,70 @@
     }
    ]
   }
+ },
+ {
+  "key": "DEMO0022",
+  "version": 1,
+  "data": {
+   "key": "DEMO0022",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2021",
+   "language": "ja",
+   "title": "架空の機械と人間",
+   "extra": "original-title: Imaginary Machines\nOriginal Date: 1996",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "Alba",
+     "firstName": "Maria"
+    },
+    {
+     "creatorType": "author",
+     "lastName": "Rossi",
+     "firstName": "Anna"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0023",
+  "version": 1,
+  "data": {
+   "key": "DEMO0023",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2021",
+   "language": "jpn",
+   "title": "架空の海から",
+   "extra": "name-kana: ハン || ミナ\nname-full: ハン・ミナ\nname-apa: ハン || M.\nOriginal Author: Han || Mina\nOriginal Title: 가상의 바다\nOriginal Date: 2016",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "ハン",
+     "firstName": "・ミナ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "青木",
+     "firstName": "花子"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "木村",
+     "firstName": "春子：監修"
+    }
+   ]
+  }
  }
 ]

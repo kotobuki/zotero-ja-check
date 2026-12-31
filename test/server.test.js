@@ -283,3 +283,33 @@ test('姓だけの著者を扱う', async (t) => {
   assert.equal(o.after('extra'), 'name-kana: アルバ\nOriginal Author: Alba || Maria\nname-full: アルバ\nname-apa: アルバ')
   await o.write(); assert.deepEqual(o.codes(), [])
 })
+test('ローマ字の著者名を、出版物どおりに使う', async (t) => {
+  const o = await desk(t, { language: 'ja', creators: [who('author', 'Alba', 'Maria'), who('author', 'Rossi', 'Anna'), who('translator', '山田', '太郎')], extra: 'original-title: Il giardino\nOriginal Date: 1996' })
+  assert.match(o.r.results[0].issues.map((i) => i.text).join(), /「全員をローマ字のまま使う」を押して/)
+  await o.press('全員をローマ字のまま使う', 'Alba')
+  assert.equal(o.after('creators'), undefined); assert.equal(o.after('language'), 'jpn')
+  const want = 'name-kana: Alba || Maria、Rossi || Anna\noriginal-title: Il giardino\nOriginal Date: 1996\nOriginal Author: Alba || Maria\nOriginal Author: Rossi || Anna\nname-full: Maria Alba、Anna Rossi\nname-apa: Alba || M.・Rossi || A.'
+  assert.equal(o.after('extra'), want)
+  await o.write(); assert.deepEqual(o.codes(), [])
+  assert.deepEqual(o.r.authors, [])
+})
+test('「・」で始まる名は同じ人とみなし、姓を先に書く人名にそろえる', async (t) => {
+  const kim = (firstName, more = {}) => ({ creators: [who('author', 'ハン', firstName)], extra: 'name-kana: ハン || ミナ\nname-full: ハン・ミナ\nname-apa: ハン || M.\nname-latin: Han || Mina', ...more })
+  const o = await desk(t, kim('・ミナ'), kim('ミナ', { title: '架空の空' }), { creators: [who('author', 'ベルナ', 'ルカ')], extra: 'name-kana: ベルナ || ルカ\nname-full: ルカ・ベルナ\nname-apa: ベルナ || L.\nname-latin: Berna || Luca' })
+  assert.deepEqual([o.codes(), o.codes(1), o.codes(2)], [[], ['dot'], []]); assert.equal(o.after('creators', 1), '著者：ハン／・ミナ')
+  const n = await desk(t, { creators: [who('author', 'ハン', 'ミナ')], extra: 'name-kana: ハン || ミナ' })
+  assert.equal(n.after('creators'), undefined); await n.press('姓を先にする', 'ミナ・ハン')
+  assert.equal(n.after('creators'), '著者：ハン／・ミナ'); assert.match(n.after('extra'), /name-full: ハン・ミナ/)
+  await n.press('名を先にする', 'ハン・ミナ'); assert.equal(n.after('creators'), undefined); assert.match(n.after('extra'), /name-full: ミナ・ハン/)
+})
+test('監修者を専用の項目に移し、1回で戻せる', async (t) => {
+  const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎'), who('translator', '木村', '次郎：監修')], extra: 'name-kana: アルバ || マリア' })
+  assert.equal(o.after('creators'), '著者：アルバ／マリア\n訳者：山田／太郎'); assert.match(o.after('extra'), /translation-supervisor: 木村次郎/)
+  await o.press('元に戻す', 'translation-supervisor'); assert.equal(o.after('creators'), undefined); assert.doesNotMatch(o.after('extra'), /supervisor/)
+})
+test('指摘を確認済みにし、取り消せる', async (t) => {
+  const o = await desk(t, { creators: [who('author', 'アルバ', 'マリア'), who('translator', '山田', '太郎')], extra: 'name-kana: アルバ || マリア\nname-full: マリア・アルバ\nname-apa: アルバ || M.\nOriginal Author: Alba || Maria\nOriginal Title: Il giardino' })
+  const { text } = o.r.results[0].issues[0]
+  await o.post('ack', { key: 'K1', text }); assert.deepEqual(o.codes(), []); assert.equal(o.r.checked.length, 1)
+  await o.post('unack', { key: 'K1', text }); assert.equal(o.codes().length, 1)
+})

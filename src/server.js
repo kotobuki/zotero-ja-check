@@ -34,7 +34,7 @@ function clean(e, x) {
   if (key === 'name-kana') {
     const solo = e.solo || []
     const parts = v.split('、')
-    if (!isReading(v) || parts.length !== solo.length || parts.some((p, i) => { const n = p.split('||').map((q) => q.trim()); return n.includes('') || (n.length !== 2 && !(n.length === 1 && solo[i])) })) throw new Error(`姓と名の間は「||」、人と人の間は「、」で区切り、${solo.length}人分の読みを、ひらがなかカタカナで入力してください`)
+    if ((!e.roman && !isReading(v)) || parts.length !== solo.length || parts.some((p, i) => { const n = p.split('||').map((q) => q.trim()); return n.includes('') || (n.length !== 2 && !(n.length === 1 && solo[i])) })) throw new Error(`姓と名の間は「||」、人と人の間は「、」で区切り、${solo.length}人分の読みを、ひらがなかカタカナで入力してください`)
   }
   return v
 }
@@ -55,6 +55,12 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
   try { names = JSON.parse(await readFile(namesFile, 'utf8')) } catch (e) {
     if (e.code !== 'ENOENT') throw new Error(`確認済みの名前のファイルを読めません：${namesFile}（${e.message}）`)
   }
+  // 利用者が「確認済み」にした指摘。文献のキーと指摘の文で覚えるので、内容が変われば、また表示される
+  const checkedFile = readingsFile.replace(/(\.json)?$/, '-checked.json')
+  let checked = []
+  try { checked = JSON.parse(await readFile(checkedFile, 'utf8')) } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`確認済みの指摘のファイルを読めません：${checkedFile}（${e.message}）`)
+  }
   const store = async (file, value) => {
     await mkdir(path.dirname(path.resolve(file)), { recursive: true })
     await writeFile(`${file}.tmp`, JSON.stringify(value, null, 2))
@@ -69,8 +75,9 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
       Object.assign(a, { family: c.family, given: c.given })
     }
     const past = (await history.list()).map((h) => ({ id: h.id, at: h.at, items: h.items.map((i) => ({ key: i.key, title: i.title, status: i.status, message: i.message || '' })) }))
-    const results = r.results.map(({ next, ...x }) => x)
-    return { ...r, results, history: past, demo: !!zotero.demo, writable: zotero.writable(), dictionary: !!reader, names: Object.entries(names).map(([name, v]) => ({ name, ...v })), confirmed: Object.entries(readings).map(([key, v]) => ({ key, ...v })) }
+    const seen = new Set(checked.map((c) => `${c.key} ${c.text}`))
+    const results = r.results.map(({ next, ...x }) => ({ ...x, issues: x.issues.filter((i) => !seen.has(`${x.key} ${i.text}`)) }))
+    return { ...r, results, history: past, checked, demo: !!zotero.demo, writable: zotero.writable(), dictionary: !!reader, names: Object.entries(names).map(([name, v]) => ({ name, ...v })), confirmed: Object.entries(readings).map(([key, v]) => ({ key, ...v })) }
   }
   // 書き込みや取り消しが重ならないようにする
   const alone = (f) => async (b) => {
@@ -166,13 +173,20 @@ export async function startServer({ zotero, reader, readingsFile, historyDir, po
         const typed = id.startsWith('extra:') ? id.replace(/^extra:/, 'fill:') : `fill:${id}:0`
         if (value === '' && mine[typed]) { delete mine[typed]; delete mine[id]; continue }
         const [, kind, n] = id.match(/^(keep|print):(\d+)$/) || []
-        if (kind === 'keep') { delete mine[`creators:${n}`]; if (mine[`print:${n}`]) { delete mine[`print:${n}`]; continue } }
+        if (kind === 'keep') { delete mine[`creators:${n}`]; if (mine[`director:${n}`]) { delete mine[`director:${n}`]; continue }; if (mine[`print:${n}`]) { delete mine[`print:${n}`]; continue } }
         if (kind === 'print') delete mine[`keep:${n}`]
         mine[id] = { base: act ? act.auto : e.auto, value, share: r.share[id] }
       }
       edits[b.key] = mine
       return report(b.styles || {})
     },
+    ack: async (b) => {
+      const x = (await report(b.styles || {})).results.find((y) => y.key === b.key)
+      if (!x?.issues.some((i) => i.text === b.text)) throw new Error('この指摘は、もう変わっています。画面を読み直してください。')
+      checked = [...checked, { key: b.key, title: x.title || '', text: b.text }]
+      await store(checkedFile, checked); return report(b.styles || {})
+    },
+    unack: async (b) => { checked = checked.filter((c) => c.key !== b.key || c.text !== b.text); await store(checkedFile, checked); return report(b.styles || {}) },
     unedit: async (b) => { delete edits[b.key]; return report(b.styles || {}) },
     unname: async (b) => { const { [b.name]: _, ...rest } = names; names = rest; await store(namesFile, names); return report(b.styles || {}) },
     forget: async (b) => { const { [b.key]: _, ...rest } = readings; readings = rest; await save(); return report(b.styles || {}) },

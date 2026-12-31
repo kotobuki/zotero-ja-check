@@ -31,7 +31,7 @@ const NAME = { 'original-author': 'Original Author', 'original-title': 'Original
 // 同じ著者なら、ほかの文献でも同じ内容になる項目。name-latin は筆頭の著者だけで決まる
 const SHARED = ['name-full', 'name-apa', 'name-latin', 'original-author']
 // 空にして取り下げると、元の内容が失われる項目
-const NEEDED = new Set(['name-kana', 'original-author', 'editorial-director'])
+const NEEDED = new Set(['name-kana', 'original-author', 'editorial-director', 'translation-supervisor'])
 const CODE = (m) => (new Set(m).size > 1 ? [...m].map((x) => `U+${x.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`).join('と') : `U+${m.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}を${m.length}個`)
 const NOT_MAIN = new Set(['editor', 'translator', 'seriesEditor', 'contributor', 'bookAuthor', 'reviewedAuthor', 'commenter', 'recipient'])
 
@@ -41,7 +41,9 @@ export function mainCreators(d) {
   const main = cs.filter((c) => !NOT_MAIN.has(c.creatorType))
   return main.length ? main : cs.filter((c) => c.creatorType === 'editor')
 }
-const bare = (s) => (s || '').replace(/^[，,]\s*/, '').trim()
+// 名の先頭の「，」と「・」は、出力を整えるための記号。名前を比べるときは除く
+const bare = (s) => (s || '').replace(/^[，,・]\s*/, '').trim()
+const dotted = (c) => /^・/.test(c.firstName || '')
 export const nameKey = (c) => (c.name ? null : `${(c.lastName || '').trim()}|${bare(c.firstName)}`)
 
 // name-kana を人ごとに分ける。人数が合わないか、姓と名に分けられないときは null
@@ -56,7 +58,7 @@ export function splitKana(value, count = null, creators = []) {
   return parts.every((p, i) => p.length === 2 || (p.length === 1 && mono(i))) ? parts.map(([family, given = '']) => ({ family, given })) : null
 }
 const sameKana = (a, b) => toHiragana(a.family + a.given) === toHiragana(b.family + b.given)
-const fullName = (c) => c.name || (/^[A-Za-zÀ-ɏ]/.test(c.lastName || '') ? `${c.lastName} ${c.firstName}` : `${c.lastName}${bare(c.firstName)}`)
+const fullName = (c) => c.name || (/^[A-Za-zÀ-ɏ]/.test(c.lastName || '') ? `${c.lastName} ${c.firstName}` : `${c.lastName}${dotted(c) ? '・' : ''}${bare(c.firstName)}`)
 const join = (...parts) => parts.filter(Boolean).join(' || ')
 // 「Aoki, Hanako」のように、カンマが1つだけの氏名を「Aoki || Hanako」にする。ほかの形は null
 const splitComma = (s) => { const m = s.match(/^([^,，|]+)[,，]\s*([^,，|]+)$/); return m && join(m[1].trim(), m[2].trim()) }
@@ -142,19 +144,32 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
 
   // 監訳者
   const moved = []
+  const supers = []
+  const movers = {} // 「その他」欄に移した人。1回で元に戻せるようにする
   next.creators = next.creators.filter((c) => {
     if (c.creatorType !== 'translator' || c.name) return true
+    if (kept(c)) return true
+    const sup = (c.firstName || '').match(/^(.*?)\s*[：:]\s*監修$/)
+    if (sup) {
+      add('supervisor', 'output', 'auto', `監修者の${c.lastName}${sup[1]}が、訳者の欄に入っています。「その他」欄の translation-supervisor: に移します。csl-ja-mixed v0.3.0から監修者として出力されます。それより前のスタイルでは、監修者が出力されなくなります`)
+      supers.push({ c, value: `${c.lastName}${sup[1]}` }); return false
+    }
     const m = (c.firstName || '').match(/^(.*?)\s*[：:]\s*監訳$/)
     if (m) add('editorial-director', 'output', 'auto', `監訳者の${c.lastName}${m[1]}が、訳者の名の欄に古い書き方で入っています`)
     else if (flag('director', c) !== null) add('director-moved', 'output', 'auto', `${fullName(c)}を、訳者から監訳者に移します`)
     else return true
-    moved.push(`${c.lastName} || ${m ? m[1] : bare(c.firstName)}`)
+    const v = `${c.lastName} || ${m ? m[1] : bare(c.firstName)}`
+    moved.push(v); (movers[`editorial-director ${v}`] ??= []).push(c)
     return false
   })
   const flat = (v) => v.replace(/[\s　|]/g, '')
   if (moved.length) {
     const had = extra.all('editorial-director').map((l) => l.value)
     extra.set('editorial-director', [...had, ...moved.filter((v) => !had.some((x) => flat(x) === flat(v)))], NAME['editorial-director'])
+  }
+  if (supers.length) {
+    const v = [...extra.all('translation-supervisor').map((l) => l.value), ...supers.map((x) => x.value)].join('、')
+    extra.set('translation-supervisor', v); movers[`translation-supervisor ${v}`] = supers.map((x) => x.c)
   }
   editExtra('editorial-director')
   const directors = new Set(extra.all('editorial-director').map((l) => flat(l.value)))
@@ -178,10 +193,10 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
       }
     } else if (!first.has(c) && !c.name && isKanaName(c.lastName) && isKanaName(c.firstName)) {
       if (kept(c)) continue
-      const both = [`${c.firstName.trim()}・${c.lastName.trim()}`, `${c.lastName.trim()}・${c.firstName.trim()}`]
+      const both = [`${bare(c.firstName)}・${c.lastName.trim()}`, `${c.lastName.trim()}・${bare(c.firstName)}`]
       swaps[`creators:${index.get(c)}`] = both
-      const name = shared.kana?.(both[1]) && !shared.kana(both[0]) ? both[1] : both[0]
-      add('kana-split', 'output', 'auto', `${roleOf(c.creatorType)}の「${c.lastName}／${c.firstName}」は、目録で「${c.lastName}${c.firstName}」とつながって出ます。1つの欄の「${name}」にまとめます。${name === both[1] ? 'ほかの文献と同じく、姓を先にします' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
+      const name = dotted(c) || (shared.kana?.(both[1]) && !shared.kana(both[0])) ? both[1] : both[0]
+      add('kana-split', 'output', 'auto', `${roleOf(c.creatorType)}の「${c.lastName}／${c.firstName}」は、目録で「${c.lastName}${c.firstName}」とつながって出ます。1つの欄の「${name}」にまとめます。${name === both[1] ? '「・」の付け方か、ほかの文献に合わせて、姓を先にします' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
       delete c.lastName; delete c.firstName; c.name = name
     }
   }
@@ -197,12 +212,21 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
   const isLatin = (c) => /^[A-Za-zÀ-ɏ]/.test(c.lastName || '')
   const allLatin = people.length === main.length && people.length > 0 && people.every(isLatin)
   const keepLatin = people.some((c) => isLatin(c) && kept(c))
+  // 出版物でも著者名がローマ字の文献。利用者がそう確かめたか、name-kana と言語がその形になっているもの
+  const spelled = people.map((c) => [(c.lastName || '').trim(), bare(c.firstName)])
+  const asIs = allLatin && typed('roman:0', JSON.stringify(spelled)) !== null
+  const settled = allLatin && (d.language || '').trim() === 'jpn' && (extra.get('name-kana') || '').includes('||') && extra.get('name-kana') === spelled.map((v) => join(...v)).join('、')
+  const roman = asIs || settled
+  const asIsLabel = people.length > 1 ? '全員をローマ字のまま使う' : 'ローマ字のまま使う'
   const romaji = people.map((c) => join((c.lastName || '').trim(), (c.firstName || '').trim()))
-  const printed = allLatin && !keepLatin ? splitKana(extra.get('name-kana'), people.length) : null
+  const printed = allLatin && !keepLatin && !roman ? splitKana(extra.get('name-kana'), people.length) : null
   if (printed?.every((k) => isKanaName(k.family))) {
     add('latin-to-kana', 'output', 'auto', `${who}名がローマ字です。name-kana: にあるカナの表記（${printed.map((k) => `${k.family}，${k.given}`).join('、')}）を${who}名にし、ローマ字のつづりは原著者名に移します`)
     if (!extra.has('original-author')) extra.set('original-author', romaji, NAME['original-author'])
     people.forEach((c, i) => { c.lastName = printed[i].family; c.firstName = printed[i].given })
+  } else if (roman) {
+    if (!settled) add('latin-as-is', 'output', 'auto', `${who}名を、出版物どおりローマ字のまま使います`)
+    if (!extra.has('original-author') && (directors.size || next.creators.some((c) => c.creatorType === 'translator'))) extra.set('original-author', romaji, NAME['original-author'])
   } else {
     // 利用者が入力した和文の表記
     for (const c of people.filter(isLatin)) {
@@ -216,11 +240,12 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
       if (people.some((c) => hasKanji(c.lastName))) for (const c of people) if (flag('print', c) !== null && isKanaName(c.lastName) && c.firstName) c.firstName = `，${bare(c.firstName)}`
     }
   }
-  if (styles.apa && next.creators.some((c) => c.creatorType === 'translator' && /[：:]\s*監修$/.test(c.firstName || ''))) add('supervisor', 'check', 'manual', '監修者が訳者の欄に入っています。APAでは訳者の1人として出力されるので、提出前に手で直してください')
-  const allKana = people.length > 0 && people.length === main.length && people.every((c) => isKanaName(c.lastName))
+  if (next.creators.some((c) => c.creatorType === 'translator' && /[：:]\s*監修$/.test(c.firstName || ''))) add('supervisor', 'check', 'manual', '監修者が訳者の欄に入っています。APAでは訳者の1人として出力され、シカゴでも役割が二重に出ることがあります')
+  // name-kana の表記が目録に出る文献（カナの著者と、ローマ字のまま使う著者）
+  const allKana = roman || (people.length > 0 && people.length === main.length && people.every((c) => isKanaName(c.lastName)))
   const anyKanji = people.some((c) => hasKanji(c.lastName))
-  const latinName = people.find(isLatin)
-  if (latinName) add('latin-name', 'check', 'manual', `和文の文献ですが、${who}名がローマ字です（${latinName.lastName}）。出版物に載っている和文の表記を入力してください${allLatin ? '。今のつづりは原著者名に移します' : ''}`)
+  const latinName = roman ? undefined : people.find(isLatin)
+  if (latinName) add('latin-name', 'check', 'manual', `和文の文献ですが、${who}名がローマ字です（${latinName.lastName}）。出版物に載っている和文の表記を入力してください${allLatin ? `。今のつづりは原著者名に移します。出版物でもローマ字なら、「${asIsLabel}」を押してください` : ''}`)
 
   const lang = (d.language || '').trim()
   if (allKana) {
@@ -228,13 +253,29 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
       add('comma-given', 'output', 'auto', '名の欄が「，」から始まる、古い書き方です')
       people.forEach((c) => { if (!kept(c)) c.firstName = bare(c.firstName) })
     }
-    if (lang !== 'jpn') { add('language-kana', 'output', 'auto', `カナの${who}の文献なので、言語は ${lang} ではなく jpn にします`); next.language = 'jpn' }
+    if (lang !== 'jpn') { add('language-kana', 'output', 'auto', `${roman ? 'ローマ字' : 'カナ'}の${who}の文献なので、言語は ${lang} ではなく jpn にします`); next.language = 'jpn' }
   } else if (anyKanji && !/^ja(-[A-Z]{2})?$/.test(lang)) {
     add('language-kanji', 'output', 'auto', `漢字の${who}の文献なので、言語は ${lang} ではなく ja にします`)
     next.language = 'ja'
   } else if (lang !== d.language || !/^(ja(-[A-Z]{2})?|jpn)$/.test(lang)) {
     add('language-form', 'output', 'auto', '言語は小文字で ja または jpn と書きます')
     next.language = /^jpn/i.test(lang) ? 'jpn' : 'ja'
+  }
+
+  // 姓を先に書くカナの人名は、名の前に「・」を付ける。同じ姓の別人も引用すると、引用エンジンが姓と名をつなげて出すため
+  if (allKana && !roman) {
+    const typedFull = edits['extra:name-full:0']?.value
+    const fullNames = `、${typedFull || extra.get('name-full') || shared.session?.[shareKey('name-full', people)] || shared.library?.[shareKey('name-full', people)] || ''}`
+    const dot = people.filter((c) => {
+      const g = bare(c.firstName)
+      if (!g || dotted(c) || kept(c)) return false
+      return fullNames.includes(`、${c.lastName}・${g}`) || shared.dots?.has(nameKey(c))
+    })
+    if (dot.length) {
+      if (typedFull) applied.add('extra:name-full:0')
+      add('dot', 'check', 'auto', `姓を先に書く人名なので、名の前に「・」を付けます（${dot.map((c) => `${c.lastName}・${bare(c.firstName)}`).join('、')}）。同じ姓の別の著者も引用したときに、氏名がつながって出るのを防ぎます。同じ${who}の文献は、すべてそろえてください`)
+      dot.forEach((c) => { c.firstName = `・${bare(c.firstName)}` })
+    }
   }
 
   // 著者名などの書き換え。ここから先の案（name-full など）は、書き換えた名前から作る
@@ -250,7 +291,7 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
   const usable = people.length > 0 && people.length === main.length && !latinName
   const need = []
   const candidates = {} // 食い違う読み。どちらかを選べるように、画面へ渡す
-  const known = (c) => (isKanaName(c.lastName) ? { family: c.lastName, given: bare(c.firstName) } : readings[nameKey(c)])
+  const known = (c) => (roman || isKanaName(c.lastName) ? { family: c.lastName.trim(), given: bare(c.firstName) } : readings[nameKey(c)])
   let resolved = null
   // 決まっている読みで name-kana を作る。足りない人がいれば、案を途中まで示す
   const fill = (got) => {
@@ -287,7 +328,7 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
     } else { add('annote-conflict', 'check', 'manual', `Annote:（${annote}）と name-kana:（${kana}）の読みが違います`); look.extra = '（どちらの読みが正しいか確かめる）' }
   }
   // カナの著者では、name-kana がそのまま目録に出る。著者名の欄と違うときは、著者名にそろえる
-  if (usable && allKana && now && !resolved && !need.length && !look.extra && people.every((c) => isKanaName(c.lastName) && (!bare(c.firstName) || isKanaName(bare(c.firstName))))) {
+  if (usable && allKana && now && !resolved && !need.length && !look.extra && (roman || people.every((c) => isKanaName(c.lastName) && (!bare(c.firstName) || isKanaName(bare(c.firstName)))))) {
     const want = people.map(known)
     if (!(inKana?.length && inKana.length <= want.length && inKana.every((k, i) => k.family === want[i].family.trim() && k.given === want[i].given))) {
       add('kana-name', 'output', 'auto', `name-kana: の「${now}」が、${who}名の欄（${want.map((w) => [w.family, w.given].filter(Boolean).join('，')).join('、')}）と違います。目録には name-kana: の表記が出るため、${who}名の欄にそろえます`)
@@ -354,12 +395,13 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
 
   // 方式ごとに必要な項目
   if (styles.notes && allKana && !extra.has('name-full')) {
-    const full = (order) => { const all = people.map((c) => order(bare(c.firstName), c.lastName).filter(Boolean).join('・')); return all.length >= 3 ? `${all[0]}ほか` : all.join('、') }
+    const full = (order) => { const all = people.map((c) => order(bare(c.firstName), c.lastName, c).filter(Boolean).join(roman ? ' ' : '・')); return all.length >= 3 ? `${all[0]}ほか` : all.join('、') }
     const both = [full((g, f) => [g, f]), full((g, f) => [f, g])]
-    if (both[0] !== both[1]) swaps['extra:name-full:0'] = both
+    if (both[0] !== both[1] && !roman) swaps['extra:name-full:0'] = both
+    const base = full((g, f, c) => (dotted(c) ? [f, g] : [g, f])) // 「・」のある人は、姓を先にする
     const same = borrow('name-full')
-    add('name-full', 'output', 'auto', `注方式で使う name-full: がありません。${same ? reason('name-full') : both[0] === both[1] ? '著者名から作ります' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
-    extra.set('name-full', same || both[0])
+    add('name-full', 'output', 'auto', `注方式で使う name-full: がありません。${same ? reason('name-full') : both[0] === both[1] || roman || people.some(dotted) ? '著者名から作ります' : '姓を先に書く人名なら、「姓を先にする」を押してください'}`)
+    extra.set('name-full', same || base)
   }
   if (styles.apa && allKana && !extra.has('name-apa')) {
     const orig = extra.all('original-author').map((l) => l.value.split('||').map((s) => s.trim()))
@@ -475,7 +517,7 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
       if (asked.has(text)) return []
       if (romans.includes(c)) {
         const hint = shared.session?.[`latin:${nameKey(c)}`]
-        return [{ id: `print:${i}`, auto: base, text, lead: `${text}　の和文の表記`, family: hint?.family || '', given: hint?.given || '', fill: true }]
+        return [{ id: `print:${i}`, auto: base, text, lead: `${text}　の和文の表記`, family: hint?.family || '', given: hint?.given || '', fill: true, acts: allLatin && c === romans[0] ? [{ id: 'roman:0', auto: JSON.stringify(spelled), value: true, label: asIsLabel }] : [] }]
       }
       const director = c.creatorType === 'translator' && !c.name && directors.size && !isKanaName(c.lastName) ? [{ id: `director:${i}`, auto: base, value: true, label: twice.includes(c) ? '訳者から外す' : '監訳者にする' }] : []
       if (old.has(text)) return director.length ? [{ text, same: true, acts: director }] : []
@@ -486,7 +528,7 @@ export function check(d, { styles = {}, readings = {}, names = {}, edits = {}, s
       const n = all.filter((x) => x.key === l.key).indexOf(l); const id = `extra:${l.key}:${n}`
       const before = original.all(l.key)[n]
       const blank = !NEEDED.has(l.key) || (l.key !== 'editorial-director' && !!before && !(l.key === 'name-kana' && original.has('annote'))) || !!edits[`fill:${l.key}:${n}`]
-      return { id, auto: autos[id], text: l.raw, value: l.value, blank, solo: people.map((c) => !bare(c.firstName)), acts: [...swapAct(id, l.value), ...(blank ? [{ id, auto: autos[id], value: '', label: before ? '元に戻す' : '加えない' }] : [])] }
+      return { id, auto: autos[id], text: l.raw, value: l.value, blank, solo: people.map((c) => !bare(c.firstName)), roman, acts: [...swapAct(id, l.value), ...(movers[`${l.key} ${l.value}`] || []).map((c, _i, all2) => ({ id: `keep:${index.get(c)}`, auto: origin(c), value: true, label: all2.length > 1 ? `${c.lastName}を元に戻す` : '元に戻す' })), ...(blank ? [{ id, auto: autos[id], value: '', label: before ? '元に戻す' : '加えない' }] : [])] }
     }).filter((e) => !oldLines.has(e.text)),
   }
   for (const c of rows) {
@@ -514,7 +556,7 @@ export function checkAll(items, options = {}) {
     const e = new Extra(d.extra)
     const r = splitKana(e.get('name-kana') || (isReading(e.get('annote')) ? e.get('annote') : ''), people.length, people)
     r?.forEach((x, i) => {
-      if (isKanaName(people[i].lastName)) return
+      if (isKanaName(people[i].lastName) || !isReading(x.family)) return // ローマ字のまま使う著者の name-kana は、読みではない
       const k = nameKey(people[i]); const v = `${toHiragana(x.family)} ${toHiragana(x.given)}`
       ;(used[k] ??= {})[v] = (used[k][v] || 0) + 1
     })
@@ -527,12 +569,13 @@ export function checkAll(items, options = {}) {
     for (const n of SHARED) { if (n === 'original-author' && (all.length > 1 || e.all(n).length > 1)) continue; const v = e.get(n); if (v && (n === 'name-full' || v.includes('||'))) (found[shareKey(n, all)] ??= new Set()).add(v) }
   }
   const library = Object.fromEntries(Object.entries(found).filter(([, v]) => v.size === 1).map(([k, v]) => [k, [...v][0]]))
+  const dots = new Set(targets.flatMap((d) => mainCreators(d)).filter((c) => !c.name && isKanaName(c.lastName) && dotted(c)).map(nameKey))
   const singles = new Set(items.flatMap((d) => (d.creators || []).map((c) => c.name)).filter((n) => n && isKanaName(n)))
   // その文献自身の書き換えは除く。自分の案の元になると、書き換えと元の案を区別できなくなる
   const sharedFor = (key) => {
     const session = {}; const kana = new Set(singles)
     for (const [k, mine] of Object.entries(options.edits || {})) if (k !== key) for (const [id, e] of Object.entries(mine)) { if (e.share && e.value) session[e.share] = e.value; if (/^creators:/.test(id) && typeof e.value === 'string') kana.add(e.value) }
-    return { session, library, kana: (v) => kana.has(v) }
+    return { session, library, dots, kana: (v) => kana.has(v) }
   }
   const authors = {}
   const results = targets.map((d) => {
