@@ -1,0 +1,349 @@
+[
+ {
+  "key": "DEMO0001",
+  "version": 1,
+  "data": {
+   "key": "DEMO0001",
+   "itemType": "journalArticle",
+   "title": "架空の論文",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "青木",
+     "firstName": "花子"
+    }
+   ],
+   "language": "ja",
+   "extra": "",
+   "publicationTitle": "架空雑誌",
+   "volume": "第12巻",
+   "issue": "3・4",
+   "pages": "pp. 1–20",
+   "date": "2020"
+  }
+ },
+ {
+  "key": "DEMO0002",
+  "version": 1,
+  "data": {
+   "key": "DEMO0002",
+   "itemType": "book",
+   "title": "架空の続編",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "青木",
+     "firstName": "花子"
+    }
+   ],
+   "language": "ja",
+   "extra": "",
+   "publisher": "架空書店",
+   "date": "2023"
+  }
+ },
+ {
+  "key": "DEMO0003",
+  "version": 1,
+  "data": {
+   "key": "DEMO0003",
+   "itemType": "book",
+   "title": "架空の庭",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "アルバ",
+     "firstName": "，マリア"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "山田",
+     "firstName": "太郎"
+    }
+   ],
+   "language": "ja",
+   "extra": "Original Author: Maria Alba\nOriginal Title: Il giardino immaginario\nOriginal Date: 2018",
+   "publisher": "架空書店",
+   "date": "2021",
+   "series": "架空文庫",
+   "seriesNumber": "5"
+  }
+ },
+ {
+  "key": "DEMO0004",
+  "version": 1,
+  "data": {
+   "key": "DEMO0004",
+   "itemType": "book",
+   "title": "架空の技術論",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "ベルナ",
+     "firstName": "ルカ"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "鈴木",
+     "firstName": "一郎：監訳"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "山田",
+     "firstName": "太郎"
+    }
+   ],
+   "language": "jpn",
+   "extra": "name-kana: ベルナ, ルカ",
+   "publisher": "架空書店",
+   "date": "2022"
+  }
+ },
+ {
+  "key": "DEMO0005",
+  "version": 1,
+  "data": {
+   "key": "DEMO0005",
+   "itemType": "book",
+   "title": "架空の都市",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "萩原",
+     "firstName": "裕子"
+    }
+   ],
+   "language": "ja",
+   "extra": "",
+   "publisher": "架空書店",
+   "date": "2019"
+  }
+ },
+ {
+  "key": "DEMO0006",
+  "version": 1,
+  "data": {
+   "key": "DEMO0006",
+   "itemType": "bookSection",
+   "title": "架空の章",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "山田",
+     "firstName": "太郎"
+    },
+    {
+     "creatorType": "editor",
+     "lastName": "加藤",
+     "firstName": "一郎"
+    }
+   ],
+   "language": "ja",
+   "extra": "購入済み\nAnnote: やまだ たろう",
+   "bookTitle": "架空の論集",
+   "publisher": "",
+   "date": "2024"
+  }
+ },
+ {
+  "key": "DEMO0007",
+  "version": 1,
+  "data": {
+   "key": "DEMO0007",
+   "itemType": "webpage",
+   "title": "架空の記事",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "鈴木",
+     "firstName": "四郎"
+    }
+   ],
+   "language": "ja",
+   "extra": "Annote: すずき しろう",
+   "websiteTitle": "架空サイト",
+   "url": "https://example.com/a",
+   "accessDate": "2026-12-28T00:00:00Z",
+   "date": "2023"
+  }
+ },
+ {
+  "key": "DEMO0008",
+  "version": 1,
+  "data": {
+   "key": "DEMO0008",
+   "itemType": "book",
+   "title": "問題のない本",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    }
+   ],
+   "language": "ja",
+   "extra": "name-kana: さとう || じろう",
+   "publisher": "架空書店",
+   "date": "2018"
+  }
+ },
+ {
+  "key": "DEMO0009",
+  "version": 1,
+  "data": {
+   "key": "DEMO0009",
+   "itemType": "report",
+   "title": "架空の白書",
+   "creators": [
+    {
+     "creatorType": "author",
+     "name": "架空省"
+    }
+   ],
+   "language": "ja",
+   "extra": "",
+   "institution": "架空省",
+   "date": "2025"
+  }
+ },
+ {
+  "key": "DEMO0010",
+  "version": 1,
+  "data": {
+   "key": "DEMO0010",
+   "itemType": "book",
+   "title": "ことばの架空史",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "高橋",
+     "firstName": "健"
+    }
+   ],
+   "language": "",
+   "extra": "",
+   "publisher": "架空書店",
+   "date": "2017"
+  }
+ },
+ {
+  "key": "DEMO0011",
+  "version": 1,
+  "data": {
+   "key": "DEMO0011",
+   "itemType": "book",
+   "title": "An Imaginary Book",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "Doe",
+     "firstName": "Jane"
+    }
+   ],
+   "language": "en",
+   "extra": "",
+   "publisher": "Example Press",
+   "date": "2023"
+  }
+ },
+ {
+  "key": "DEMO0012",
+  "version": 1,
+  "data": {
+   "key": "DEMO0012",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "ja",
+   "extra": "name-kana: たなか, いちこ\nAnnote: たなか いちこ、さとう じろう",
+   "title": "架空の共編書",
+   "creators": [
+    {
+     "creatorType": "editor",
+     "lastName": "田中",
+     "firstName": "一子"
+    },
+    {
+     "creatorType": "editor",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0013",
+  "version": 1,
+  "data": {
+   "key": "DEMO0013",
+   "itemType": "book",
+   "publisher": "Imaginary Press",
+   "date": "2020",
+   "language": "ja",
+   "extra": "",
+   "title": "An Imaginary Translation",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "Aoki",
+     "firstName": "Hanako"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0014",
+  "version": 1,
+  "data": {
+   "key": "DEMO0014",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "ja",
+   "extra": "original-title: Teoria immaginaria 1\nname-kana: ロッシ, アンナ",
+   "title": "架空の技術１――始まり",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "Rossi",
+     "firstName": "Anna"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "鈴木",
+     "firstName": "一郎：監修"
+    },
+    {
+     "creatorType": "translator",
+     "lastName": "山田",
+     "firstName": "太郎"
+    }
+   ]
+  }
+ },
+ {
+  "key": "DEMO0015",
+  "version": 1,
+  "data": {
+   "key": "DEMO0015",
+   "itemType": "book",
+   "publisher": "架空書店",
+   "date": "2020",
+   "language": "ja",
+   "extra": "name-kana: さとう || じろう",
+   "title": "架空の対談",
+   "creators": [
+    {
+     "creatorType": "author",
+     "lastName": "佐藤",
+     "firstName": "次郎"
+    },
+    {
+     "creatorType": "author",
+     "lastName": "高橋",
+     "firstName": "三郎"
+    }
+   ]
+  }
+ }
+]

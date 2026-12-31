@@ -1,0 +1,15 @@
+{
+  "name": "zotero-ja-check",
+  "version": "0.4.0",
+  "description": "Zoteroの和文文献について、欠けている項目と古い書き方を点検し、確認した修正をZoteroに書き込むツール",
+  "private": true,
+  "type": "module",
+  "bin": { "zotero-ja-check": "src/cli.js" },
+  "scripts": {
+    "start": "node src/cli.js",
+    "demo": "node src/cli.js --input test/demo-items.json --readings demo-readings.json",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": "^22.13.0 || >=23.5.0" },
+  "dependencies": { "fflate": "0.8.4", "lindera-nodejs": "5.3.0" }
+}

@@ -1,0 +1,176 @@
+const token = location.hash.slice(1)
+const $ = (id) => document.getElementById(id)
+const h = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) k.includes('-') || k === 'role' ? e.setAttribute(k, v) : (e[k] = v)
+  e.append(...kids.flat().filter((x) => x != null)); return e
+}
+const FIX = { auto: '修正案あり', choose: '読みを選ぶ', manual: '手で確認' }
+let data = null
+let filter = 'all'
+let query = ''
+const drafts = {}
+const selected = new Map() // 文献のキー → 選んだときの修正案
+let shownItems = []
+try { const s = JSON.parse(localStorage.styles || '{}'); $('notes').checked = !!s.notes; $('apa').checked = !!s.apa } catch { /* 初期値のまま */ }
+const styles = () => ({ notes: $('notes').checked, apa: $('apa').checked })
+const person = (key) => key.replace('|', ' ')
+
+async function call(name, body = {}) {
+  const res = await fetch(`/api/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ styles: styles(), ...body }) })
+  const v = await res.json()
+  if (!res.ok) throw new Error(v.error)
+  return v
+}
+async function load(name, body) {
+  try { data = await call(name, body); render() } catch (e) { $('summary').textContent = e.message || '点検ツールに接続できません。ターミナルで動いているか確かめてください。'; $('summary').className = 'error' }
+}
+const print = (r) => JSON.stringify(r.changes)
+const picks = () => data.results.filter((r) => selected.has(r.key))
+const authorsOf = (r) => r.creators.filter((c) => c.creatorType === 'author' || c.creatorType === 'editor').map((c) => `${c.lastName || c.name}|${(c.firstName || '').replace(/^[，,]\s*/, '')}`)
+function renderPick() {
+  $('pick').hidden = !data.writable || $('items').hidden || !data.results.some((r) => r.changes.length)
+  $('count').textContent = `${selected.size}件を選択中`
+  $('review').disabled = $('pick-none').disabled = !selected.size
+}
+const STATUS = { written: '書き込みました', unchanged: '変更はありませんでした', differs: '要確認', failed: '書き込めませんでした', undone: '元に戻しました', pending: '結果が不明です' }
+function renderDone(done) {
+  const n = (s) => done.filter((d) => d.status === s).length
+  const bad = done.filter((d) => d.message)
+  $('done').replaceChildren(h('article', { className: 'result' },
+    h('strong', {}, ['written', 'undone', 'unchanged', 'differs', 'failed'].filter(n).map((s) => `${s === 'failed' ? '処理できなかった文献' : STATUS[s]}：${n(s)}件`).join('、') || '対象の文献はありませんでした'),
+    data.demo ? h('p', { className: 'sub' }, '見本なので、Zoteroには書き込んでいません。') : null,
+    bad.length ? h('ul', {}, bad.map((d) => h('li', {}, `${d.title || '（題名なし）'}：${d.message}`))) : null,
+    h('button', { onclick: () => $('done').replaceChildren() }, '閉じる')))
+  scrollTo({ top: 0 })
+}
+// 書き込みと取り消し。Zoteroの許可を待つ間は、画面を操作できないようにする
+async function act(name, body, box, buttons) {
+  const msg = h('p', { role: 'status' }, data.demo ? '処理しています…' : 'Zoteroの画面に許可を求める確認が出たら、許可してください。出ていないときは、そのままお待ちください。')
+  box.append(msg); buttons.forEach((b) => { b.disabled = true })
+  try {
+    data = await call(name, body)
+    const done = data.done
+    if (name === 'write') selected.clear()
+    if ($('confirm').open) $('confirm').close()
+    render(); renderDone(done)
+  } catch (e) { msg.className = 'error'; msg.textContent = e.message || '点検ツールに接続できません。ターミナルで動いているか確かめてください。'; buttons.forEach((b) => { b.disabled = false }) }
+}
+function review() {
+  const list = picks()
+  const mine = new Set(list.flatMap(authorsOf))
+  const left = data.results.filter((r) => r.changes.length && !selected.has(r.key) && authorsOf(r).some((a) => mine.has(a)))
+  const ok = h('button', { className: 'main' }, `${list.length}件を書き込む`)
+  const no = h('button', { onclick: () => $('confirm').close() }, 'やめる')
+  const box = h('div')
+  ok.onclick = () => act('write', { selected: list.map((r) => ({ key: r.key, changes: r.changes })) }, box, [ok, no])
+  $('confirm').replaceChildren(h('h2', { id: 'confirm-title' }, `${list.length}件をZoteroに書き込みます`),
+    h('p', { className: 'sub' }, '（　）で示した未入力の部分は書き込みません。書き込んだ後は「書き込みの履歴」から元に戻せます。'),
+    left.length ? h('p', { className: 'error' }, `同じ著者の文献が、ほかに${left.length}件残っています。新旧の書き方が混ざると、本文中の引用に氏名全体が出ることがあります：${left.slice(0, 3).map((r) => r.title).join('／')}${left.length > 3 ? ' ほか' : ''}`) : '',
+    h('div', { className: 'scroll' }, list.map((r) => h('section', {}, h('h3', {}, r.title || '（題名なし）'), diff(r.changes)))),
+    box, h('div', { className: 'actions' }, no, ok))
+  $('confirm').showModal()
+}
+function renderHistory() {
+  $('history').replaceChildren(h('p', { className: 'sub' }, '新しい順に20回分を表示します。元に戻すと、書き込んだ欄だけが前の内容に戻ります。書き込んだ後に変更した文献は戻しません。'),
+    ...(data.history.length ? data.history : []).map((x) => {
+      const can = x.items.some((i) => ['written', 'differs', 'pending', 'failed'].includes(i.status))
+      const b = h('button', { disabled: !can }, '元に戻す'); const box = h('div')
+      b.onclick = () => act('undo', { id: x.id }, box, [b])
+      return h('article', {}, h('h2', {}, `${new Date(x.at).toLocaleString('ja-JP')}　${x.items.length}件`), h('details', {}, h('summary', {}, '文献の一覧'), h('ul', {}, x.items.map((i) => h('li', {}, `${i.title || '（題名なし）'}：${STATUS[i.status] || i.status}`)))), box, b)
+    }), data.history.length ? '' : h('p', {}, 'まだ書き込んでいません。'))
+}
+const diff = (rows) => h('div', { className: 'diff' }, ['', '今の内容', '修正案'].map((t) => h('span', { className: 'h hh' }, t)),
+  rows.flatMap((c) => [h('span', { className: 'h' }, c.label), h('pre', { className: 'before' }, c.before || '（空）'), h('pre', { className: c.todo ? 'after todo' : 'after' }, c.after || '（空）')]))
+const link = (key) => h('a', { href: `zotero://select/library/items/${encodeURIComponent(key)}` }, 'Zoteroで開く')
+const names = (cs) => cs.map((c) => c.name || (/^[A-Za-zÀ-ɏ]/.test(c.lastName) ? `${c.lastName} ${c.firstName}` : `${c.lastName}${c.firstName}`)).join('、')
+
+function render() {
+  const found = data.results.filter((r) => r.issues.length)
+  // 読みの確定などで案が変わった文献は、選択を外して見直してもらう
+  for (const [k, v] of selected) { const r = data.results.find((x) => x.key === k); if (!r?.changes.length || print(r) !== v) selected.delete(k) }
+  if (!data.writable) $('note').textContent = 'このZoteroは、ほかのアプリからの書き込みに対応していないため、点検だけを行います。書き込むには、Zotero 10以降が必要です。'
+  $('summary').className = ''
+  $('summary').textContent = `和文文献 ${data.targets}件のうち、${found.length}件に指摘があります。読みの確認が必要な著者は ${data.authors.length}人です。`
+  $('tab-items').textContent = `文献（${found.length}）`
+  $('tab-authors').textContent = `著者の読み（${data.authors.length}）`
+  $('tab-other').textContent = `言語の確認（${data.other.length}）`
+  renderItems(found); renderAuthors(); renderOther(); renderHistory(); renderPick()
+}
+
+function renderItems(found) {
+  const list = h('div')
+  const draw = () => {
+    const shown = found.filter((r) => (filter === 'all' || r.issues.some((i) => i.fix === filter)) && `${r.title}${names(r.creators)}`.includes(query))
+    shownItems = shown
+    list.replaceChildren(h('p', { className: 'sub' }, `${shown.length}件を表示`), ...shown.map(itemCard))
+  }
+  const sel = h('select', { onchange: (e) => { filter = e.target.value; draw() } }, [['all', 'すべての指摘'], ...Object.entries(FIX)].map(([value, t]) => h('option', { value, selected: value === filter }, t)))
+  const box = h('input', { type: 'search', placeholder: '題名・著者で絞り込む', value: query, 'aria-label': '題名・著者で絞り込む', oninput: (e) => { query = e.target.value; draw() } })
+  $('items').replaceChildren(h('div', { className: 'filter' }, h('label', {}, '表示：', sel), box), list)
+  draw()
+}
+function itemCard(r) {
+  const box = r.changes.length && data.writable ? h('label', { className: 'pick' }, h('input', { type: 'checkbox', checked: selected.has(r.key), onchange: (e) => { e.target.checked ? selected.set(r.key, print(r)) : selected.delete(r.key); renderPick() } }), 'この修正案を書き込む') : null
+  return h('article', {}, box, h('h2', {}, r.title || '（題名なし）'), h('p', { className: 'sub' }, [names(r.creators), r.date].filter(Boolean).join('　'), '　', link(r.key)),
+    h('ul', {}, r.issues.map((i) => h('li', {}, h('span', { className: `tag ${i.fix}` }, FIX[i.fix]), h('span', {}, i.text)))),
+    r.rows.length ? diff(r.rows) : null,
+    r.rows.some((c) => c.todo) ? h('p', { className: 'sub' }, '点線の欄は、（　）の部分を確かめるか、入力する必要があります。') : null)
+}
+
+function renderAuthors() {
+  const intro = h('p', { className: 'sub' }, data.dictionary ? '辞書による候補です。誤りもあるため、必ず確かめてから確定してください。候補になければ、直接入力できます。' : '辞書を使えないため、読みを直接入力してください。')
+  const done = data.confirmed.length ? h('details', {}, h('summary', {}, `確認済みの読み（${data.confirmed.length}人）`), h('ul', {}, data.confirmed.map((c) => h('li', {}, `${person(c.key)}：${c.family} ${c.given}　`, h('button', { onclick: () => load('forget', { key: c.key }) }, '取り消す'))))) : null
+  $('authors').replaceChildren(intro, ...data.authors.map(authorCard), ...(done ? [done] : []))
+}
+function authorCard(a) {
+  const d = (drafts[a.key] ??= { family: a.family[0] || '', given: a.given[0] || '', latin: '' })
+  const [f, g] = a.key.split('|')
+  const err = h('p', { className: 'error', role: 'alert' })
+  const latin = h('input', { value: d.latin, oninput: (e) => { d.latin = e.target.value; d.edited = true } })
+  const suggest = async () => {
+    if (!$('apa').checked || d.edited) return
+    try { d.latin = (await call('latin', d)).latin; latin.value = d.latin } catch { /* 確定のときに分かる */ }
+  }
+  const part = (k, label) => {
+    const input = h('input', { value: d[k], lang: 'ja', oninput: (e) => { d[k] = e.target.value; mark(); suggest() } })
+    const chips = h('div', { className: 'chips' }, a[k].map((v) => h('button', { type: 'button', onclick: () => { d[k] = v; input.value = v; mark(); suggest() } }, v)))
+    const mark = () => [...chips.children].forEach((b) => b.setAttribute('aria-pressed', b.textContent === d[k]))
+    mark()
+    return h('div', {}, h('label', {}, label, h('br'), input), chips)
+  }
+  suggest()
+  const titles = data.results.filter((r) => a.items.includes(r.key)).map((r) => r.title)
+  return h('article', {}, h('h2', {}, person(a.key)), h('p', { className: 'sub' }, `${titles.length}件：${titles.slice(0, 3).join('／')}${titles.length > 3 ? ' ほか' : ''}`),
+    a.used.length ? h('p', { className: 'sub' }, `ほかの文献で使っている読み：${a.used.join('／')}`) : null,
+    h('div', { className: 'names' }, part('family', `姓「${f}」の読み`), g ? part('given', `名「${g}」の読み`) : null, $('apa').checked ? h('div', {}, h('label', {}, 'ローマ字（APA用）', h('br'), latin)) : null),
+    h('button', { className: 'main', onclick: async () => { try { data = await call('confirm', { key: a.key, family: d.family, given: d.given, latin: $('apa').checked ? d.latin : '' }); render() } catch (e) { err.textContent = e.message } } }, 'この読みで確定'), err)
+}
+
+function renderOther() {
+  $('other').replaceChildren(h('p', { className: 'sub' }, '日本語の題名ですが、言語欄が ja か jpn ではない文献です。今の引用スタイルでは欧文の書式になります。言語欄を直すと、点検の対象になります。'),
+    ...data.other.map((o) => h('article', {}, h('h2', {}, o.title), h('p', { className: 'sub' }, `言語：${o.language || '（空）'}　`, link(o.key)))))
+}
+
+function save() {
+  if (!data) return
+  const out = ['# 和文文献の点検結果', '', $('summary').textContent, '']
+  for (const r of data.results.filter((x) => x.issues.length)) {
+    out.push(`## ${r.title || '（題名なし）'}`, '', `${names(r.creators)}　${r.date || ''}（キー：${r.key}）`, '', ...r.issues.map((i) => `- ${FIX[i.fix]}：${i.text}`), '')
+    for (const c of r.rows) out.push(`**${c.label}**${c.todo ? '（手での確認や入力が必要）' : ''}`, '', '````', '今の内容', c.before || '（空）', '', '修正案', c.after || '（空）', '````', '')
+  }
+  if (data.other.length) out.push('## 言語欄の確認が必要な文献', '', ...data.other.map((o) => `- ${o.title}（言語：${o.language || '空'}、キー：${o.key}）`), '')
+  const url = URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/markdown' }))
+  h('a', { href: url, download: '和文文献の点検結果.md' }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const tabs = ['items', 'authors', 'other', 'history']
+for (const t of tabs) $(`tab-${t}`).onclick = () => { tabs.forEach((x) => { $(x).hidden = x !== t; $(`tab-${x}`).setAttribute('aria-selected', x === t) }); if (data) renderPick() }
+$('pick-all').onclick = () => { for (const r of shownItems) if (r.changes.length) selected.set(r.key, print(r)); render() }
+$('pick-none').onclick = () => { selected.clear(); render() }
+$('review').onclick = review
+for (const id of ['notes', 'apa']) $(id).onchange = () => { localStorage.styles = JSON.stringify(styles()); load('check') }
+$('reload').onclick = () => load('check', { reload: true })
+$('save').onclick = save
+load('check')

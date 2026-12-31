@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>和文文献の点検</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <h1>和文文献の点検</h1>
+  <p class="safe" id="note">選んで確認した文献だけを、Zoteroに書き込みます。書き込む前の内容は控えておき、元に戻せます。</p>
+  <div class="bar">
+    <fieldset><legend>使う引用スタイル</legend>
+      <span>Chicago 著者年（常に点検）</span>
+      <label><input type="checkbox" id="notes">Chicago 注・文献目録</label>
+      <label><input type="checkbox" id="apa">APA 7</label>
+    </fieldset>
+    <button id="reload">Zoteroから読み直す</button>
+    <button id="save">点検結果を保存</button>
+  </div>
+  <p id="summary" role="status">読み込んでいます…</p>
+</header>
+<div id="done" role="status"></div>
+<nav role="tablist">
+  <button role="tab" id="tab-items" aria-controls="items" aria-selected="true">文献</button>
+  <button role="tab" id="tab-authors" aria-controls="authors" aria-selected="false">著者の読み</button>
+  <button role="tab" id="tab-other" aria-controls="other" aria-selected="false">言語の確認</button>
+  <button role="tab" id="tab-history" aria-controls="history" aria-selected="false">書き込みの履歴</button>
+</nav>
+<main>
+  <section id="items" role="tabpanel" aria-labelledby="tab-items"></section>
+  <section id="authors" role="tabpanel" aria-labelledby="tab-authors" hidden></section>
+  <section id="other" role="tabpanel" aria-labelledby="tab-other" hidden></section>
+  <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden></section>
+</main>
+<footer id="pick" hidden>
+  <strong id="count"></strong>
+  <button id="pick-all">表示中の修正案をすべて選ぶ</button>
+  <button id="pick-none">選択を外す</button>
+  <button id="review" class="main">書き込む内容を確かめる</button>
+</footer>
+<dialog id="confirm" aria-labelledby="confirm-title"></dialog>
+<script src="app.js"></script></body></html>
