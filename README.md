@@ -2,6 +2,8 @@
 
 Zoteroに登録した和文文献について、足りない項目と古い書き方を見つけ、確認した修正案をZoteroに書き込むツールです。基準は、引用スタイル集 [csl-ja-mixed](https://github.com/kotobuki/csl-ja-mixed) v0.3.0の「入力のルール」です。
 
+このツールは、スタイル集を中心とする4つのツールの1つです。ほかのツールは、[関連ツールの一覧](https://github.com/kotobuki/csl-ja-mixed#関連ツール)で紹介しています。
+
 **先に、引用スタイルを[v0.3.0以降](https://github.com/kotobuki/csl-ja-mixed/releases/latest)に更新してください。** v0.2.0では、`supervisor:` に移した監修者が出力されません。v0.1系では、姓と名の区切りの `||` がそのまま出力されます。
 
 **Zoteroのデータを変えるのは、文献を選び、内容を確かめて「書き込む」を押したときだけです。** 書き込む前の内容は控えておき、元に戻せます。それでも、初めて使う前には[Zoteroのデータのバックアップ](https://www.zotero.org/support/zotero_data)を取ってください。
